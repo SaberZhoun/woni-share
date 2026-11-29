@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Woni 共享房间</title>
+<meta name="description" content="输入房间号和密码，与同房间的人共享文本和文件。">
+<style>
+  :root{
+    --bg:#f6f3ee;
+    --ink:#211d19;
+    --ink-soft:#6f675c;
+    --card:rgba(255,255,255,.82);
+    --line:rgba(33,29,25,.09);
+    --accent:#6c5ce7;
+    --accent-2:#a55eea;
+    --accent-grad:linear-gradient(135deg,#6c5ce7 0%,#a55eea 55%,#e86a92 110%);
+    --ok:#1f9d66;
+    --danger:#d64545;
+    --radius:20px;
+    --shadow:0 18px 50px -18px rgba(80,60,160,.25), 0 4px 14px -6px rgba(33,29,25,.12);
+    --font:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    font-family:var(--font);
+    color:var(--ink);
+    background:var(--bg);
+    min-height:100vh;
+    min-height:100dvh;
+    position:relative;
+    overflow-x:hidden;
+  }
+  body::before,body::after{
+    content:"";position:fixed;border-radius:50%;filter:blur(70px);z-index:0;pointer-events:none;
+  }
+  body::before{width:520px;height:520px;background:rgba(108,92,231,.28);top:-160px;right:-120px}
+  body::after{width:460px;height:460px;background:rgba(232,106,146,.20);bottom:-180px;left:-120px}
+  .wrap{position:relative;z-index:1;max-width:1120px;margin:0 auto;padding:28px 20px 56px}
+
+  /* ---------- brand ---------- */
+  .brand{display:flex;align-items:center;gap:12px;justify-content:center;margin:26px 0 8px}
+  .brand .mark{
+    width:46px;height:46px;border-radius:14px;background:var(--accent-grad);
+    display:flex;align-items:center;justify-content:center;color:#fff;
+    font-size:24px;font-weight:800;letter-spacing:.5px;box-shadow:0 10px 24px -8px rgba(108,92,231,.55);
+  }
+  .brand h1{font-size:26px;font-weight:800;letter-spacing:.5px}
+  .tagline{text-align:center;color:var(--ink-soft);font-size:14px;margin-bottom:30px}
+
+  /* ---------- cards ---------- */
+  .card{
+    background:var(--card);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border:1px solid rgba(255,255,255,.65);
+    border-radius:var(--radius);
+    box-shadow:var(--shadow);
+  }
+
+  /* ---------- join ---------- */
+  #joinView{max-width:430px;margin:0 auto;padding:34px 30px 30px}
+  #joinView h2{font-size:20px;font-weight:700;margin-bottom:6px}
+  #joinView p.hint{color:var(--ink-soft);font-size:13.5px;line-height:1.65;margin-bottom:22px}
+  .field{margin-bottom:16px}
+  .field label{display:block;font-size:13px;font-weight:600;margin-bottom:7px;color:var(--ink)}
+  .field input{
+    width:100%;padding:13px 15px;font-size:16px;font-family:inherit;color:var(--ink);
+    background:rgba(255,255,255,.9);border:1.5px solid var(--line);border-radius:13px;outline:none;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  .field input:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(108,92,231,.14)}
+  .btn{
+    appearance:none;border:none;cursor:pointer;font-family:inherit;font-weight:700;
+    border-radius:13px;transition:transform .08s, box-shadow .15s, opacity .15s;
+  }
+  .btn:active{transform:scale(.98)}
+  .btn-primary{
+    width:100%;padding:14px;font-size:16px;color:#fff;background:var(--accent-grad);
+    box-shadow:0 12px 26px -10px rgba(108,92,231,.6);
+  }
+  .btn-primary:disabled{opacity:.55;cursor:wait}
+  .join-note{margin-top:16px;font-size:12.5px;color:var(--ink-soft);line-height:1.7;text-align:center}
+  .error{
+    display:none;margin-bottom:16px;padding:11px 14px;border-radius:11px;font-size:13.5px;
+    background:rgba(214,69,69,.09);color:var(--danger);border:1px solid rgba(214,69,69,.25);
+  }
+
+  /* ---------- room ---------- */
+  #roomView{display:none}
+  .room-head{
+    display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+    padding:16px 20px;margin-bottom:18px;
+  }
+  .room-badge{
+    display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:17px;
+  }
+  .room-badge .dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px rgba(31,157,102,.16)}
+  .room-head .spacer{flex:1}
+  .pill{font-size:12px;color:var(--ink-soft);background:rgba(33,29,25,.05);padding:5px 11px;border-radius:999px}
+  .btn-ghost{
+    padding:9px 16px;font-size:13.5px;background:rgba(255,255,255,.85);color:var(--ink);
+    border:1.5px solid var(--line);
+  }
+  .grid{display:grid;grid-template-columns:1fr;gap:18px}
+  @media (min-width:920px){
+    .grid{grid-template-columns:1.15fr .85fr;align-items:start}
+  }
+  .panel{padding:20px}
+  .panel-head{display:flex;align-items:center;gap:10px;margin-bottom:13px}
+  .panel-head h3{font-size:15.5px;font-weight:700}
+  .panel-head .spacer{flex:1}
+  .save-state{font-size:12.5px;color:var(--ink-soft);min-width:74px;text-align:right}
+  .save-state.ok{color:var(--ok)}
+  .btn-small{padding:8px 14px;font-size:13px;color:#fff;background:var(--accent-grad)}
+  .btn-small.plain{background:rgba(33,29,25,.06);color:var(--ink)}
+  #sharedText{
+    width:100%;min-height:320px;resize:vertical;padding:15px;font-size:15px;line-height:1.75;
+    font-family:var(--font);color:var(--ink);
+    background:rgba(255,255,255,.92);border:1.5px solid var(--line);border-radius:14px;outline:none;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  #sharedText:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(108,92,231,.13)}
+  @media (max-width:919px){ #sharedText{min-height:240px} }
+  .text-meta{margin-top:9px;font-size:12px;color:var(--ink-soft)}
+
+  /* files */
+  .drop{
+    border:2px dashed rgba(108,92,231,.35);border-radius:14px;padding:20px 14px;text-align:center;
+    color:var(--ink-soft);font-size:13.5px;line-height:1.7;cursor:pointer;background:rgba(108,92,231,.04);
+    transition:background .15s,border-color .15s;
+  }
+  .drop:hover,.drop.over{background:rgba(108,92,231,.10);border-color:var(--accent)}
+  .drop b{color:var(--accent)}
+  .file-list{margin-top:14px;display:flex;flex-direction:column;gap:9px}
+  .file-item{
+    display:flex;align-items:center;gap:11px;padding:11px 13px;border-radius:13px;
+    background:rgba(255,255,255,.9);border:1px solid var(--line);
+  }
+  .file-chip{
+    flex:none;width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;
+    font-size:10.5px;font-weight:800;letter-spacing:.4px;color:#fff;background:var(--accent);
+    text-transform:uppercase;padding:2px;text-align:center;line-height:1.15;word-break:break-all;overflow:hidden;
+  }
+  .file-info{flex:1;min-width:0}
+  .file-name{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .file-sub{font-size:11.5px;color:var(--ink-soft);margin-top:2px}
+  .file-actions{display:flex;gap:6px;flex:none}
+  .icon-btn{
+    width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:#fff;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--ink);
+  }
+  .icon-btn.danger{color:var(--danger)}
+  .empty{color:var(--ink-soft);font-size:13.5px;text-align:center;padding:14px 0 4px}
+  .uploading{display:none;font-size:12.5px;color:var(--accent);margin-top:9px;text-align:center}
+
+  /* toast */
+  #toast{
+    position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translate(-50%,20px);
+    background:#26221e;color:#fff;font-size:13.5px;padding:11px 20px;border-radius:999px;
+    opacity:0;pointer-events:none;transition:opacity .25s, transform .25s;z-index:50;max-width:88vw;text-align:center;
+    box-shadow:0 14px 34px -10px rgba(0,0,0,.4);
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  footer{margin-top:36px;text-align:center;color:var(--ink-soft);font-size:12px;line-height:1.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><div class="mark">W</div><h1>Woni 共享房间</h1></div>
+  <p class="tagline">输入房间号和密码，就能和同房间的人共享文本与文件</p>
+
+  <!-- join -->
+  <section id="joinView" class="card">
+    <h2>进入房间</h2>
+    <p class="hint">房间不存在时，会以你输入的密码自动创建；之后任何人用同一个房间号和密码进来，看到的都是同一份内容。</p>
+    <div class="error" id="joinError"></div>
+    <form id="joinForm" autocomplete="off">
+      <div class="field">
+        <label for="roomInput">房间号</label>
+        <input id="roomInput" type="text" inputmode="text" placeholder="例如：our-room 或 888" maxlength="32" required>
+      </div>
+      <div class="field">
+        <label for="passInput">密码</label>
+        <input id="passInput" type="password" placeholder="这个房间的密码" maxlength="128" required>
+      </div>
+      <button class="btn btn-primary" id="joinBtn" type="submit">进入房间</button>
+    </form>
+    <p class="join-note">进入后 7 天内免登录，同一台设备打开直接进房。<br>房间号和密码请只告诉你想分享的人。</p>
+  </section>
+
+  <!-- room -->
+  <section id="roomView">
+    <div class="card room-head">
+      <span class="room-badge"><span class="dot"></span>房间 <span id="roomName"></span></span>
+      <span class="pill" id="sessionPill"></span>
+      <span class="spacer"></span>
+      <button class="btn btn-ghost" id="refreshBtn" type="button">刷新</button>
+      <button class="btn btn-ghost" id="leaveBtn" type="button">退出房间</button>
+    </div>
+    <div class="grid">
+      <div class="card panel">
+        <div class="panel-head">
+          <h3>共享文本</h3>
+          <span class="spacer"></span>
+          <span class="save-state" id="saveState"></span>
+          <button class="btn btn-small plain" id="copyBtn" type="button">复制</button>
+        </div>
+        <textarea id="sharedText" placeholder="在这里写点什么，同房间的人都能看到、修改……"></textarea>
+        <p class="text-meta" id="textMeta"></p>
+      </div>
+      <div class="card panel">
+        <div class="panel-head">
+          <h3>共享文件</h3>
+          <span class="spacer"></span>
+          <span class="pill">单个 ≤ 10 MB</span>
+        </div>
+        <div class="drop" id="dropZone">
+          <b>点这里选择文件</b><br>电脑上也可以把文件拖进来
+        </div>
+        <input type="file" id="fileInput" hidden multiple>
+        <p class="uploading" id="uploadingHint">正在上传……</p>
+        <div class="file-list" id="fileList"></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>woni.is-an.ai · 内容只属于你和同房间的人<br>请勿存放重要或敏感文件</footer>
+</div>
+<div id="toast"></div>
+<script>
+"use strict";
+/* ===== config ===== */
+const API_BASE = "https://woni-share-api.PLACEHOLDER.workers.dev";
+const SESSION_KEY = "woniShareSession";
+const MAX_FILE = 10 * 1024 * 1024;
+
+/* ===== helpers ===== */
+const $ = id => document.getElementById(id);
+function toast(msg){
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove("show"), 2400);
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtSize(n){
+  if (n < 1024) return n + " B";
+  if (n < 1024*1024) return (n/1024).toFixed(1) + " KB";
+  return (n/1024/1024).toFixed(2) + " MB";
+}
+function fmtTime(ts){
+  const d = new Date(ts);
+  return (d.getMonth()+1) + "月" + d.getDate() + "日 " + String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
+}
+function getSession(){
+  try{
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    if (s && s.token && s.expiresAt > Date.now()) return s;
+  }catch(e){}
+  return null;
+}
+function setSession(s){ localStorage.setItem(SESSION_KEY, JSON.stringify(s)); }
+function clearSession(){ localStorage.removeItem(SESSION_KEY); }
+
+async function api(path, opts = {}){
+  const s = getSession();
+  const headers = Object.assign({}, opts.headers || {});
+  if (s) headers["Authorization"] = "Bearer " + s.token;
+  if (opts.body && typeof opts.body === "object" && !(opts.body instanceof Blob)){
+    headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(API_BASE + path, Object.assign({}, opts, {headers}));
+  let data = null;
+  try{ data = await res.json(); }catch(e){}
+  if (res.status === 401){
+    clearSession();
+    showJoin(data && data.error ? data.error : "登录已过期，请重新进入");
+    throw new Error("unauthorized");
+  }
+  if (!res.ok) throw new Error((data && data.error) || ("请求失败（" + res.status + "）"));
+  return data;
+}
+
+/* ===== views ===== */
+function showJoin(msg){
+  $("roomView").style.display = "none";
+  $("joinView").style.display = "block";
+  const e = $("joinError");
+  if (msg){ e.textContent = msg; e.style.display = "block"; } else { e.style.display = "none"; }
+  stopPoll();
+}
+function showRoom(){
+  $("joinView").style.display = "none";
+  $("roomView").style.display = "block";
+  const s = getSession();
+  $("roomName").textContent = s.room;
+  $("sessionPill").textContent = "免登录至 " + fmtTime(s.expiresAt);
+  startPoll();
+}
+
+/* ===== join ===== */
+$("joinForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const room = $("roomInput").value.trim();
+  const password = $("passInput").value;
+  if (!room || !password) return;
+  const btn = $("joinBtn");
+  btn.disabled = true; btn.textContent = "正在进入……";
+  try{
+    const res = await fetch(API_BASE + "/api/join", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({room, password})
+    });
+    const data = await res.json().catch(()=>null);
+    if (!res.ok) throw new Error((data && data.error) || "进入失败，请稍后再试");
+    setSession({token:data.token, room:data.room, expiresAt:data.expiresAt});
+    $("passInput").value = "";
+    showRoom();
+    await loadRoom(true);
+    toast("已进入房间 " + data.room);
+  }catch(err){
+    const e = $("joinError"); e.textContent = err.message; e.style.display = "block";
+  }finally{
+    btn.disabled = false; btn.textContent = "进入房间";
+  }
+});
+$("leaveBtn").addEventListener("click", () => { clearSession(); showJoin(); toast("已退出房间"); });
+$("refreshBtn").addEventListener("click", () => loadRoom(false));
+
+/* ===== room data ===== */
+let textDirty = false, lastTextUpdatedAt = 0;
+async function loadRoom(first){
+  try{
+    const data = await api("/api/room");
+    if (!textDirty && document.activeElement !== $("sharedText")){
+      $("sharedText").value = data.text || "";
+    }
+    lastTextUpdatedAt = data.textUpdatedAt || 0;
+    $("textMeta").textContent = lastTextUpdatedAt ? ("最后修改：" + fmtTime(lastTextUpdatedAt)) : "";
+    renderFiles(data.files || []);
+    if (!first) toast("已刷新");
+  }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
+}
+
+let saveTimer = null;
+$("sharedText").addEventListener("input", () => {
+  textDirty = true;
+  $("saveState").textContent = "待保存…";
+  $("saveState").className = "save-state";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveText, 900);
+});
+async function saveText(){
+  const text = $("sharedText").value;
+  $("saveState").textContent = "保存中…";
+  try{
+    const data = await api("/api/text", {method:"PUT", body:{text}});
+    textDirty = false;
+    lastTextUpdatedAt = data.textUpdatedAt || Date.now();
+    $("textMeta").textContent = "最后修改：" + fmtTime(lastTextUpdatedAt);
+    $("saveState").textContent = "已保存";
+    $("saveState").className = "save-state ok";
+  }catch(e){
+    $("saveState").textContent = "保存失败";
+    if (e.message !== "unauthorized") toast(e.message);
+  }
+}
+$("copyBtn").addEventListener("click", async () => {
+  try{ await navigator.clipboard.writeText($("sharedText").value); toast("已复制全文"); }
+  catch(e){ $("sharedText").select(); document.execCommand("copy"); toast("已复制全文"); }
+});
+
+/* ===== files ===== */
+function renderFiles(files){
+  const list = $("fileList");
+  if (!files.length){ list.innerHTML = '<p class="empty">还没有文件，上传第一个吧</p>'; return; }
+  list.innerHTML = files.map(f => {
+    const ext = (f.name.split(".").pop() || "").slice(0,4);
+    const label = f.name.includes(".") ? ext : "file";
+    return '<div class="file-item">' +
+      '<div class="file-chip">' + esc(label) + '</div>' +
+      '<div class="file-info"><div class="file-name" title="' + esc(f.name) + '">' + esc(f.name) + '</div>' +
+      '<div class="file-sub">' + fmtSize(f.size) + " · " + fmtTime(f.uploadedAt) + '</div></div>' +
+      '<div class="file-actions">' +
+      '<button class="icon-btn" data-dl="' + f.id + '" title="下载">↓</button>' +
+      '<button class="icon-btn danger" data-del="' + f.id + '" title="删除">✕</button>' +
+      '</div></div>';
+  }).join("");
+  list.querySelectorAll("[data-dl]").forEach(b => b.addEventListener("click", () => downloadFile(b.dataset.dl)));
+  list.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", () => deleteFile(b.dataset.del)));
+}
+const drop = $("dropZone"), fileInput = $("fileInput");
+drop.addEventListener("click", () => fileInput.click());
+["dragover","dragenter"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => { if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); });
+fileInput.addEventListener("change", () => { if (fileInput.files.length) uploadFiles(fileInput.files); fileInput.value = ""; });
+
+function readAsBase64(file){
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1] || "");
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+async function uploadFiles(fileList){
+  const files = Array.from(fileList);
+  for (const f of files){
+    if (f.size > MAX_FILE){ toast("「" + f.name + "」超过 10 MB，已跳过"); continue; }
+    $("uploadingHint").style.display = "block";
+    try{
+      const data = await readAsBase64(f);
+      await api("/api/files", {method:"POST", body:{name:f.name, type:f.type || "application/octet-stream", data}});
+      toast("已上传「" + f.name + "」");
+    }catch(e){ if (e.message !== "unauthorized") toast("上传失败：" + e.message); }
+  }
+  $("uploadingHint").style.display = "none";
+  loadRoom(true);
+}
+async function downloadFile(id){
+  try{
+    const s = getSession();
+    const res = await fetch(API_BASE + "/api/files/" + encodeURIComponent(id), {
+      headers: s ? {"Authorization":"Bearer " + s.token} : {}
+    });
+    if (!res.ok) throw new Error("下载失败");
+    const blob = await res.blob();
+    const cd = res.headers.get("Content-Disposition") || "";
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/);
+    const name = m ? decodeURIComponent(m[1]) : "download";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }catch(e){ toast(e.message); }
+}
+async function deleteFile(id){
+  if (!confirm("确定要删除这个文件吗？同房间的人也将无法再下载。")) return;
+  try{ await api("/api/files/" + encodeURIComponent(id), {method:"DELETE"}); toast("已删除"); loadRoom(true); }
+  catch(e){ if (e.message !== "unauthorized") toast(e.message); }
+}
+
+/* ===== polling ===== */
+let pollTimer = null;
+function startPoll(){
+  stopPoll();
+  pollTimer = setInterval(() => { if (!textDirty) loadRoom(true); }, 20000);
+}
+function stopPoll(){ if (pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
+
+/* ===== boot ===== */
+(function boot(){
+  const s = getSession();
+  if (s){ showRoom(); loadRoom(true); }
+  else showJoin();
+})();
+</script>
+</body>
+</html>
