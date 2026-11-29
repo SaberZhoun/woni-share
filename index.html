@@ -336,14 +336,23 @@ $("leaveBtn").addEventListener("click", () => { clearSession(); showJoin(); toas
 $("refreshBtn").addEventListener("click", () => loadRoom(false));
 
 /* ===== room data ===== */
-let textDirty = false, lastTextUpdatedAt = 0;
+let textDirty = false, lastTextUpdatedAt = 0, lastSyncedText = "";
 async function loadRoom(first){
   try{
     const data = await api("/api/room");
-    if (!textDirty && document.activeElement !== $("sharedText")){
-      $("sharedText").value = data.text || "";
+    const remoteText = data.text || "";
+    const remoteTs = data.textUpdatedAt || 0;
+    // Files always refresh. Text refreshes whenever there are no unsaved
+    // local edits — focus alone must not block it, or the other device's
+    // changes look stuck for minutes.
+    if (!textDirty && remoteTs !== lastTextUpdatedAt){
+      const ta = $("sharedText");
+      const pos = ta.selectionStart;
+      ta.value = remoteText;
+      lastSyncedText = remoteText;
+      try{ ta.setSelectionRange(Math.min(pos, remoteText.length), Math.min(pos, remoteText.length)); }catch(e){}
     }
-    lastTextUpdatedAt = data.textUpdatedAt || 0;
+    lastTextUpdatedAt = remoteTs;
     $("textMeta").textContent = lastTextUpdatedAt ? ("最后修改：" + fmtTime(lastTextUpdatedAt)) : "";
     renderFiles(data.files || []);
     if (!first) toast("已刷新");
@@ -364,6 +373,7 @@ async function saveText(){
   try{
     const data = await api("/api/text", {method:"PUT", body:{text}});
     textDirty = false;
+    lastSyncedText = text;
     lastTextUpdatedAt = data.textUpdatedAt || Date.now();
     $("textMeta").textContent = "最后修改：" + fmtTime(lastTextUpdatedAt);
     $("saveState").textContent = "已保存";
@@ -453,9 +463,15 @@ async function deleteFile(id){
 let pollTimer = null;
 function startPoll(){
   stopPoll();
-  pollTimer = setInterval(() => { if (!textDirty) loadRoom(true); }, 20000);
+  pollTimer = setInterval(() => loadRoom(true), 3000);
 }
 function stopPoll(){ if (pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && getSession() && $("roomView").style.display !== "none") loadRoom(true);
+});
+window.addEventListener("focus", () => {
+  if (getSession() && $("roomView").style.display !== "none") loadRoom(true);
+});
 
 /* ===== boot ===== */
 (function boot(){
