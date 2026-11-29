@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Woni 共享房间</title>
-<meta name="description" content="输入房间号和密码，与同房间的人共享文本和文件。">
+<meta name="description" content="输入一个 5 位令牌，与持有同一令牌的人共享文本和文件。">
 <style>
   :root{
     --bg:#f6f3ee;
@@ -71,6 +71,11 @@
     transition:border-color .15s, box-shadow .15s;
   }
   .field input:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(108,92,231,.14)}
+  #codeInput{
+    font-family:var(--mono);font-size:32px;font-weight:700;text-align:center;
+    letter-spacing:14px;text-transform:uppercase;padding:15px 6px 15px 20px;
+  }
+  #codeInput::placeholder{color:rgba(33,29,25,.22)}
   .btn{
     appearance:none;border:none;cursor:pointer;font-family:inherit;font-weight:700;
     border-radius:13px;transition:transform .08s, box-shadow .15s, opacity .15s;
@@ -169,31 +174,26 @@
 <body>
 <div class="wrap">
   <div class="brand"><div class="mark">W</div><h1>Woni 共享房间</h1></div>
-  <p class="tagline">输入房间号和密码，就能和同房间的人共享文本与文件</p>
+  <p class="tagline">输入一个 5 位令牌，就能和持有同一令牌的人共享文本与文件</p>
 
   <!-- join -->
   <section id="joinView" class="card">
-    <h2>进入房间</h2>
-    <p class="hint">房间不存在时，会以你输入的密码自动创建；之后任何人用同一个房间号和密码进来，看到的都是同一份内容。</p>
+    <h2>输入令牌</h2>
+    <p class="hint">想一个 5 位令牌，字母和数字随便组合，比如 K7X2P。第一次用这个令牌进来，房间就自动建好；之后任何人输入同一个令牌，看到的都是同一份内容。字母不分大小写。</p>
     <div class="error" id="joinError"></div>
     <form id="joinForm" autocomplete="off">
       <div class="field">
-        <label for="roomInput">房间号</label>
-        <input id="roomInput" type="text" inputmode="text" placeholder="例如：our-room 或 888" maxlength="32" required>
+        <input id="codeInput" type="text" placeholder="ABC12" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="5 位令牌">
       </div>
-      <div class="field">
-        <label for="passInput">密码</label>
-        <input id="passInput" type="password" placeholder="这个房间的密码" maxlength="128" required>
-      </div>
-      <button class="btn btn-primary" id="joinBtn" type="submit">进入房间</button>
+      <button class="btn btn-primary" id="joinBtn" type="submit" disabled>进入房间</button>
     </form>
-    <p class="join-note">进入后 7 天内免登录，同一台设备打开直接进房。<br>房间号和密码请只告诉你想分享的人。</p>
+    <p class="join-note">进入后 7 天内免登录，同一台设备打开直接进房。<br>令牌就相当于房间钥匙，只告诉你想分享的人。</p>
   </section>
 
   <!-- room -->
   <section id="roomView">
     <div class="card room-head">
-      <span class="room-badge"><span class="dot"></span>房间 <span id="roomName"></span></span>
+      <span class="room-badge"><span class="dot"></span>令牌 <span id="roomName" style="font-family:var(--mono);letter-spacing:2px"></span></span>
       <span class="pill" id="sessionPill"></span>
       <span class="spacer"></span>
       <button class="btn btn-ghost" id="refreshBtn" type="button">刷新</button>
@@ -226,7 +226,7 @@
     </div>
   </section>
 
-  <footer>woni.is-an.ai · 内容只属于你和同房间的人<br>请勿存放重要或敏感文件</footer>
+  <footer>woni.is-an.ai · 内容只属于持有同一令牌的人<br>请勿存放重要或敏感文件</footer>
 </div>
 <div id="toast"></div>
 <script>
@@ -275,7 +275,7 @@ async function api(path, opts = {}){
   try{ data = await res.json(); }catch(e){}
   if (res.status === 401){
     clearSession();
-    showJoin(data && data.error ? data.error : "登录已过期，请重新进入");
+    showJoin(data && data.error ? data.error : "登录已过期，请重新输入令牌");
     throw new Error("unauthorized");
   }
   if (!res.ok) throw new Error((data && data.error) || ("请求失败（" + res.status + "）"));
@@ -294,35 +294,42 @@ function showRoom(){
   $("joinView").style.display = "none";
   $("roomView").style.display = "block";
   const s = getSession();
-  $("roomName").textContent = s.room;
+  $("roomName").textContent = s.code;
   $("sessionPill").textContent = "免登录至 " + fmtTime(s.expiresAt);
   startPoll();
 }
 
 /* ===== join ===== */
+const codeInput = $("codeInput");
+function normalizeCodeInput(){
+  const v = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
+  codeInput.value = v;
+  $("joinBtn").disabled = v.length !== 5;
+  return v;
+}
+codeInput.addEventListener("input", normalizeCodeInput);
 $("joinForm").addEventListener("submit", async ev => {
   ev.preventDefault();
-  const room = $("roomInput").value.trim();
-  const password = $("passInput").value;
-  if (!room || !password) return;
+  const code = normalizeCodeInput();
+  if (code.length !== 5) return;
   const btn = $("joinBtn");
   btn.disabled = true; btn.textContent = "正在进入……";
   try{
     const res = await fetch(API_BASE + "/api/join", {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({room, password})
+      body: JSON.stringify({code})
     });
     const data = await res.json().catch(()=>null);
     if (!res.ok) throw new Error((data && data.error) || "进入失败，请稍后再试");
-    setSession({token:data.token, room:data.room, expiresAt:data.expiresAt});
-    $("passInput").value = "";
+    setSession({token:data.token, code:data.code, expiresAt:data.expiresAt});
     showRoom();
     await loadRoom(true);
-    toast("已进入房间 " + data.room);
+    toast("已进入，令牌 " + data.code);
   }catch(err){
     const e = $("joinError"); e.textContent = err.message; e.style.display = "block";
+    btn.disabled = false;
   }finally{
-    btn.disabled = false; btn.textContent = "进入房间";
+    btn.textContent = "进入房间";
   }
 });
 $("leaveBtn").addEventListener("click", () => { clearSession(); showJoin(); toast("已退出房间"); });
@@ -437,7 +444,7 @@ async function downloadFile(id){
   }catch(e){ toast(e.message); }
 }
 async function deleteFile(id){
-  if (!confirm("确定要删除这个文件吗？同房间的人也将无法再下载。")) return;
+  if (!confirm("确定要删除这个文件吗？持有同一令牌的人也将无法再下载。")) return;
   try{ await api("/api/files/" + encodeURIComponent(id), {method:"DELETE"}); toast("已删除"); loadRoom(true); }
   catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
