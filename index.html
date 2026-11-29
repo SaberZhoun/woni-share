@@ -160,6 +160,15 @@
   .up-status{font-size:11.5px;color:var(--ink-soft);margin-top:4px}
   .up-item.failed .up-status{color:var(--danger)}
 
+  /* confirm modal */
+  .modal-overlay{position:fixed;inset:0;background:rgba(28,22,18,.45);display:none;align-items:center;justify-content:center;z-index:60;padding:20px}
+  .modal-overlay.show{display:flex}
+  .modal{background:#fff;border-radius:18px;padding:24px 22px;max-width:360px;width:100%;box-shadow:var(--shadow)}
+  .modal p{font-size:15px;line-height:1.65;margin-bottom:20px}
+  .modal-actions{display:flex;gap:10px;justify-content:flex-end}
+  .btn-danger{padding:10px 18px;font-size:14px;color:#fff;background:var(--danger)}
+  .btn-cancel{padding:10px 18px;font-size:14px;background:rgba(33,29,25,.06);color:var(--ink)}
+
   /* toast */
   #toast{
     position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translate(-50%,20px);
@@ -230,6 +239,15 @@
 
   <footer>woni.is-an.ai · 内容只属于持有同一令牌的人<br>请勿存放重要或敏感文件</footer>
 </div>
+<div class="modal-overlay" id="confirmOverlay">
+  <div class="modal">
+    <p id="confirmMsg"></p>
+    <div class="modal-actions">
+      <button class="btn btn-cancel" id="confirmCancel" type="button">取消</button>
+      <button class="btn btn-danger" id="confirmOk" type="button">确认</button>
+    </div>
+  </div>
+</div>
 <div id="toast"></div>
 <script>
 "use strict";
@@ -265,6 +283,25 @@ function getSession(){
 }
 function setSession(s){ localStorage.setItem(SESSION_KEY, JSON.stringify(s)); }
 function clearSession(){ localStorage.removeItem(SESSION_KEY); }
+
+/* In-page confirm dialog (native confirm() is suppressed in some
+   embedded/automated browsers, so the page uses its own). */
+let confirmResolve = null;
+function askConfirm(msg, okText){
+  return new Promise(resolve => {
+    $("confirmMsg").textContent = msg;
+    $("confirmOk").textContent = okText || "确认";
+    $("confirmOverlay").classList.add("show");
+    confirmResolve = resolve;
+  });
+}
+function closeConfirm(answer){
+  $("confirmOverlay").classList.remove("show");
+  if (confirmResolve) confirmResolve(answer);
+  confirmResolve = null;
+}
+$("confirmOk").addEventListener("click", () => closeConfirm(true));
+$("confirmCancel").addEventListener("click", () => closeConfirm(false));
 
 async function api(path, opts = {}){
   const s = getSession();
@@ -394,7 +431,7 @@ $("copyBtn").addEventListener("click", async () => {
 $("clearTextBtn").addEventListener("click", async () => {
   const ta = $("sharedText");
   if (!ta.value){ toast("文本已经是空的"); return; }
-  if (!confirm("确定要清空共享文本吗？同房间的人那边也会一起清空。")) return;
+  if (!await askConfirm("确定要清空共享文本吗？同房间的人那边也会一起清空。", "清空文本")) return;
   clearTimeout(saveTimer);
   ta.value = "";
   textDirty = true;
@@ -507,13 +544,13 @@ async function downloadFile(id){
   }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
 async function deleteFile(id){
-  if (!confirm("确定要删除这个文件吗？持有同一令牌的人也将无法再下载。")) return;
+  if (!await askConfirm("确定要删除这个文件吗？持有同一令牌的人也将无法再下载。", "删除")) return;
   try{ await api("/api/files/" + encodeURIComponent(id), {method:"DELETE"}); toast("已删除"); loadRoom(true); }
   catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
 $("clearFilesBtn").addEventListener("click", async () => {
   if (!currentFileCount){ toast("还没有文件"); return; }
-  if (!confirm("确定要删除房间里的全部文件吗？同房间的人也将无法再下载。")) return;
+  if (!await askConfirm("确定要删除房间里的全部文件吗？同房间的人也将无法再下载。", "清空文件")) return;
   try{
     await api("/api/files", {method:"DELETE"});
     toast("已清空全部文件");
