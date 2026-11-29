@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Woni 共享房间</title>
+<title>wo 与 ni 的共享空间</title>
 <meta name="description" content="输入一个 5 位令牌，与持有同一令牌的人共享文本和文件。">
 <style>
   :root{
@@ -42,11 +42,6 @@
 
   /* ---------- brand ---------- */
   .brand{display:flex;align-items:center;gap:12px;justify-content:center;margin:26px 0 8px}
-  .brand .mark{
-    width:46px;height:46px;border-radius:14px;background:var(--accent-grad);
-    display:flex;align-items:center;justify-content:center;color:#fff;
-    font-size:24px;font-weight:800;letter-spacing:.5px;box-shadow:0 10px 24px -8px rgba(108,92,231,.55);
-  }
   .brand h1{font-size:26px;font-weight:800;letter-spacing:.5px}
   .tagline{text-align:center;color:var(--ink-soft);font-size:14px;margin-bottom:30px}
 
@@ -158,7 +153,12 @@
   }
   .icon-btn.danger{color:var(--danger)}
   .empty{color:var(--ink-soft);font-size:13.5px;text-align:center;padding:14px 0 4px}
-  .uploading{display:none;font-size:12.5px;color:var(--accent);margin-top:9px;text-align:center}
+  #uploadList{display:flex;flex-direction:column;gap:9px;margin-top:14px}
+  #uploadList:empty{display:none}
+  .up-bar{height:6px;border-radius:99px;background:rgba(33,29,25,.08);overflow:hidden;margin-top:7px}
+  .up-fill{height:100%;width:0%;background:var(--accent-grad);border-radius:99px;transition:width .2s}
+  .up-status{font-size:11.5px;color:var(--ink-soft);margin-top:4px}
+  .up-item.failed .up-status{color:var(--danger)}
 
   /* toast */
   #toast{
@@ -173,7 +173,7 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="brand"><div class="mark">W</div><h1>Woni 共享房间</h1></div>
+  <div class="brand"><h1>wo 与 ni 的共享空间</h1></div>
   <p class="tagline">输入一个 5 位令牌，就能和持有同一令牌的人共享文本与文件</p>
 
   <!-- join -->
@@ -196,7 +196,7 @@
       <span class="room-badge"><span class="dot"></span>令牌 <span id="roomName" style="font-family:var(--mono);letter-spacing:2px"></span></span>
       <span class="pill" id="sessionPill"></span>
       <span class="spacer"></span>
-      <button class="btn btn-ghost" id="refreshBtn" type="button">刷新</button>
+      <button class="btn btn-ghost" id="refreshBtn" type="button" title="重新拉取这个房间最新的文本和文件（不刷新令牌，也不是刷新整个页面）">刷新内容</button>
       <button class="btn btn-ghost" id="leaveBtn" type="button">退出房间</button>
     </div>
     <div class="grid">
@@ -206,6 +206,7 @@
           <span class="spacer"></span>
           <span class="save-state" id="saveState"></span>
           <button class="btn btn-small plain" id="copyBtn" type="button">复制</button>
+          <button class="btn btn-small plain" id="clearTextBtn" type="button">一键清空</button>
         </div>
         <textarea id="sharedText" placeholder="在这里写点什么，同房间的人都能看到、修改……"></textarea>
         <p class="text-meta" id="textMeta"></p>
@@ -214,13 +215,14 @@
         <div class="panel-head">
           <h3>共享文件</h3>
           <span class="spacer"></span>
-          <span class="pill">单个 ≤ 10 MB</span>
+          <span class="pill">单个 ≤ 500 MB · 最多 10 个</span>
+          <button class="btn btn-small plain" id="clearFilesBtn" type="button">一键清空</button>
         </div>
         <div class="drop" id="dropZone">
           <b>点这里选择文件</b><br>电脑上也可以把文件拖进来
         </div>
         <input type="file" id="fileInput" hidden multiple>
-        <p class="uploading" id="uploadingHint">正在上传……</p>
+        <div id="uploadList"></div>
         <div class="file-list" id="fileList"></div>
       </div>
     </div>
@@ -234,7 +236,8 @@
 /* ===== config ===== */
 const API_BASE = "https://woni-share-api.azureauth.workers.dev";
 const SESSION_KEY = "woniShareSession";
-const MAX_FILE = 10 * 1024 * 1024;
+const MAX_FILE = 500 * 1024 * 1024;
+const MAX_FILES = 10;
 
 /* ===== helpers ===== */
 const $ = id => document.getElementById(id);
@@ -246,7 +249,8 @@ function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&l
 function fmtSize(n){
   if (n < 1024) return n + " B";
   if (n < 1024*1024) return (n/1024).toFixed(1) + " KB";
-  return (n/1024/1024).toFixed(2) + " MB";
+  if (n < 1024*1024*1024) return (n/1024/1024).toFixed(2) + " MB";
+  return (n/1024/1024/1024).toFixed(2) + " GB";
 }
 function fmtTime(ts){
   const d = new Date(ts);
@@ -355,7 +359,7 @@ async function loadRoom(first){
     lastTextUpdatedAt = remoteTs;
     $("textMeta").textContent = lastTextUpdatedAt ? ("最后修改：" + fmtTime(lastTextUpdatedAt)) : "";
     renderFiles(data.files || []);
-    if (!first) toast("已刷新");
+    if (!first) toast("已刷新内容");
   }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
 
@@ -387,9 +391,21 @@ $("copyBtn").addEventListener("click", async () => {
   try{ await navigator.clipboard.writeText($("sharedText").value); toast("已复制全文"); }
   catch(e){ $("sharedText").select(); document.execCommand("copy"); toast("已复制全文"); }
 });
+$("clearTextBtn").addEventListener("click", async () => {
+  const ta = $("sharedText");
+  if (!ta.value){ toast("文本已经是空的"); return; }
+  if (!confirm("确定要清空共享文本吗？同房间的人那边也会一起清空。")) return;
+  clearTimeout(saveTimer);
+  ta.value = "";
+  textDirty = true;
+  await saveText();
+  toast("文本已清空");
+});
 
 /* ===== files ===== */
+let currentFileCount = 0;
 function renderFiles(files){
+  currentFileCount = files.length;
   const list = $("fileList");
   if (!files.length){ list.innerHTML = '<p class="empty">还没有文件，上传第一个吧</p>'; return; }
   list.innerHTML = files.map(f => {
@@ -414,50 +430,96 @@ drop.addEventListener("click", () => fileInput.click());
 drop.addEventListener("drop", e => { if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); });
 fileInput.addEventListener("change", () => { if (fileInput.files.length) uploadFiles(fileInput.files); fileInput.value = ""; });
 
-function readAsBase64(file){
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(",")[1] || "");
-    r.onerror = reject;
-    r.readAsDataURL(file);
-  });
+async function authedFetch(path, opts = {}){
+  const s = getSession();
+  const headers = Object.assign({}, opts.headers || {});
+  if (s) headers["Authorization"] = "Bearer " + s.token;
+  const res = await fetch(API_BASE + path, Object.assign({}, opts, {headers}));
+  if (res.status === 401){
+    clearSession();
+    showJoin("登录已过期，请重新输入令牌");
+    throw new Error("unauthorized");
+  }
+  return res;
+}
+function createProgressItem(file){
+  const ext = (file.name.split(".").pop() || "").slice(0, 4);
+  const label = file.name.includes(".") ? ext : "file";
+  const div = document.createElement("div");
+  div.className = "file-item up-item";
+  div.innerHTML = '<div class="file-chip">' + esc(label) + '</div>' +
+    '<div class="file-info"><div class="file-name" title="' + esc(file.name) + '">' + esc(file.name) + '</div>' +
+    '<div class="up-bar"><div class="up-fill"></div></div>' +
+    '<div class="up-status">准备中…</div></div>';
+  $("uploadList").appendChild(div);
+  return div;
+}
+function setProgress(item, pct, status){
+  if (pct !== null && pct !== undefined) item.querySelector(".up-fill").style.width = pct + "%";
+  if (status) item.querySelector(".up-status").textContent = status;
+}
+async function uploadOne(file){
+  const item = createProgressItem(file);
+  try{
+    const created = await api("/api/uploads", {method:"POST", body:{name:file.name, type:file.type || "application/octet-stream", size:file.size}});
+    const chunkBytes = created.chunkBytes || 8 * 1024 * 1024;
+    const total = Math.max(1, Math.ceil(file.size / chunkBytes));
+    let sent = 0;
+    for (let i = 0; i < total; i++){
+      const part = file.slice(i * chunkBytes, Math.min(file.size, (i + 1) * chunkBytes));
+      const buf = await part.arrayBuffer();
+      const res = await authedFetch("/api/uploads/" + created.fileId + "/chunk?i=" + i, {
+        method:"POST", headers:{"Content-Type":"application/octet-stream"}, body: buf
+      });
+      if (!res.ok){
+        let d = null; try{ d = await res.json(); }catch(e){}
+        throw new Error((d && d.error) || "上传中断，请重试");
+      }
+      sent += buf.byteLength;
+      setProgress(item, file.size ? Math.round(sent / file.size * 100) : 100,
+        "上传中 " + fmtSize(sent) + " / " + fmtSize(file.size));
+    }
+    await api("/api/uploads/" + created.fileId + "/complete", {method:"POST"});
+    setProgress(item, 100, "已完成");
+    setTimeout(() => item.remove(), 700);
+    return true;
+  }catch(e){
+    item.classList.add("failed");
+    setProgress(item, null, "上传失败：" + e.message);
+    if (e.message !== "unauthorized") toast("「" + file.name + "」上传失败：" + e.message);
+    return false;
+  }
 }
 async function uploadFiles(fileList){
-  const files = Array.from(fileList);
-  for (const f of files){
-    if (f.size > MAX_FILE){ toast("「" + f.name + "」超过 10 MB，已跳过"); continue; }
-    $("uploadingHint").style.display = "block";
-    try{
-      const data = await readAsBase64(f);
-      await api("/api/files", {method:"POST", body:{name:f.name, type:f.type || "application/octet-stream", data}});
-      toast("已上传「" + f.name + "」");
-    }catch(e){ if (e.message !== "unauthorized") toast("上传失败：" + e.message); }
+  for (const f of Array.from(fileList)){
+    if (f.size > MAX_FILE){ toast("「" + f.name + "」超过 500 MB，已跳过"); continue; }
+    if (currentFileCount >= MAX_FILES){ toast("房间最多放 10 个文件，「" + f.name + "」已跳过"); continue; }
+    const ok = await uploadOne(f);
+    if (ok) await loadRoom(true);
   }
-  $("uploadingHint").style.display = "none";
-  loadRoom(true);
 }
 async function downloadFile(id){
   try{
-    const s = getSession();
-    const res = await fetch(API_BASE + "/api/files/" + encodeURIComponent(id), {
-      headers: s ? {"Authorization":"Bearer " + s.token} : {}
-    });
-    if (!res.ok) throw new Error("下载失败");
-    const blob = await res.blob();
-    const cd = res.headers.get("Content-Disposition") || "";
-    const m = cd.match(/filename\*=UTF-8''([^;]+)/);
-    const name = m ? decodeURIComponent(m[1]) : "download";
+    const data = await api("/api/files/" + encodeURIComponent(id) + "/grant", {method:"POST"});
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = name;
+    a.href = API_BASE + data.url;
     document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  }catch(e){ toast(e.message); }
+  }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
 async function deleteFile(id){
   if (!confirm("确定要删除这个文件吗？持有同一令牌的人也将无法再下载。")) return;
   try{ await api("/api/files/" + encodeURIComponent(id), {method:"DELETE"}); toast("已删除"); loadRoom(true); }
   catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
+$("clearFilesBtn").addEventListener("click", async () => {
+  if (!currentFileCount){ toast("还没有文件"); return; }
+  if (!confirm("确定要删除房间里的全部文件吗？同房间的人也将无法再下载。")) return;
+  try{
+    await api("/api/files", {method:"DELETE"});
+    toast("已清空全部文件");
+    loadRoom(true);
+  }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
+});
 
 /* ===== polling ===== */
 let pollTimer = null;
