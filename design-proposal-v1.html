@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>设计方案 v1 · wo 与 ni 的共享空间</title>
+<style>
+  :root{
+    --paper:#F4F4F1;
+    --surface:#FFFFFF;
+    --ink:#20241F;
+    --ink-2:#59645C;
+    --line:#DFE2DC;
+    --line-strong:#C9CDC4;
+    --seal:#AE3A26;
+    --seal-deep:#93301F;
+    --seal-tint:#F9E9E4;
+    --pine:#2F6B57;
+    --pine-tint:#E7F0EC;
+    --danger:#B3261E;
+    --radius:12px;
+    --font:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    --serif:"Noto Serif SC","Songti SC","STSong","SimSun",serif;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:var(--font);background:#E9EAE6;color:var(--ink);-webkit-text-size-adjust:100%}
+  ::selection{background:#F0CFC4}
+
+  /* ===== proposal chrome (not part of the design) ===== */
+  .chrome{max-width:1080px;margin:0 auto;padding:26px 20px 0}
+  .chrome h1{font-size:19px;font-weight:700}
+  .chrome p{color:#4c554e;font-size:13.5px;line-height:1.7;margin-top:6px;max-width:640px}
+  .switch{display:inline-flex;background:#fff;border:1px solid var(--line-strong);border-radius:999px;padding:3px;margin:16px 0 20px}
+  .switch button{appearance:none;border:none;background:transparent;cursor:pointer;font-family:inherit;font-size:13.5px;font-weight:600;color:var(--ink-2);padding:8px 18px;border-radius:999px;min-height:38px}
+  .switch button.on{background:var(--ink);color:#fff}
+
+  /* ===== the design itself ===== */
+  .stage{background:var(--paper);border-radius:18px;max-width:1080px;margin:0 auto;box-shadow:0 24px 60px -30px rgba(32,36,31,.35)}
+  .app{max-width:1060px;margin:0 auto;padding:30px 22px 44px}
+
+  .brand{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .brand .name{font-family:var(--serif);font-size:25px;font-weight:700;letter-spacing:.02em}
+  .brand .sub{color:var(--ink-2);font-size:13px}
+  .rule{height:1px;background:var(--line-strong);margin:16px 0 26px}
+
+  /* seal: the signature move */
+  .seal{
+    display:inline-flex;align-items:center;justify-content:center;
+    min-width:86px;height:40px;padding:0 12px;
+    border:2px solid var(--seal);border-radius:7px;color:var(--seal);
+    font-family:var(--mono);font-size:17px;font-weight:700;letter-spacing:3px;
+    transform:rotate(-2.5deg);background:rgba(174,58,38,.04);
+    box-shadow:inset 0 0 0 1.5px var(--paper), inset 0 0 0 3px rgba(174,58,38,.55);
+  }
+  .seal.empty{color:#B9BDB4;border-color:#C9CDC4;box-shadow:inset 0 0 0 1.5px var(--surface), inset 0 0 0 3px #DFE2DC;background:transparent}
+  @keyframes stamp{0%{transform:rotate(-2.5deg) scale(1.35);opacity:0}60%{transform:rotate(-2.5deg) scale(.96);opacity:1}100%{transform:rotate(-2.5deg) scale(1)}}
+  .seal.stamp{animation:stamp .38s cubic-bezier(.2,.9,.3,1.2)}
+  @media (prefers-reduced-motion: reduce){.seal.stamp{animation:none}}
+
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
+
+  /* join */
+  #joinView{max-width:440px;margin:12px auto 0;padding:28px 28px 26px}
+  #joinView h2{font-family:var(--serif);font-size:21px;font-weight:700;margin-bottom:8px}
+  #joinView .hint{color:var(--ink-2);font-size:13.5px;line-height:1.75;margin-bottom:20px}
+  .join-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+  #codeInput{
+    width:100%;padding:14px 6px;font-size:30px;font-weight:700;text-align:center;
+    font-family:var(--mono);letter-spacing:12px;text-transform:uppercase;color:var(--ink);
+    background:var(--surface);border:1.5px solid var(--line-strong);border-radius:10px;outline:none;
+  }
+  #codeInput:focus{border-color:var(--seal);box-shadow:0 0 0 3.5px rgba(174,58,38,.22)}
+  #codeInput::placeholder{color:#C4C8BF}
+  .btn{appearance:none;border:none;cursor:pointer;font-family:inherit;font-weight:600;border-radius:10px;min-height:46px;transition:background .15s,transform .06s}
+  .btn:active{transform:scale(.985)}
+  .btn:focus-visible,.icon-btn:focus-visible,.ghost:focus-visible{outline:2.5px solid rgba(174,58,38,.55);outline-offset:2px}
+  .btn-primary{width:100%;padding:13px;font-size:15.5px;color:#fff;background:var(--seal);margin-top:14px}
+  .btn-primary:hover{background:var(--seal-deep)}
+  .btn-primary:disabled{background:#D8DAD3;color:#8A918A;cursor:not-allowed}
+  .join-note{margin-top:15px;font-size:12.5px;color:var(--ink-2);line-height:1.7;text-align:center}
+
+  /* room */
+  #roomView{display:none}
+  .room-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 18px;margin-bottom:16px}
+  .room-head .who{font-size:14px;color:var(--ink-2)}
+  .room-head .who b{color:var(--ink);font-weight:600}
+  .sync{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--pine);background:var(--pine-tint);padding:5px 11px;border-radius:999px;font-weight:600}
+  .sync .dot{width:7px;height:7px;border-radius:50%;background:var(--pine)}
+  .spacer{flex:1}
+  .ghost{padding:9px 15px;font-size:13.5px;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);min-height:42px;display:inline-flex;align-items:center;gap:7px}
+  .ghost:hover{border-color:var(--ink-2)}
+  .ghost svg{width:15px;height:15px;stroke:var(--ink-2)}
+  .grid{display:grid;grid-template-columns:1fr;gap:16px}
+  @media (min-width:920px){.grid{grid-template-columns:1.15fr .85fr;align-items:start}}
+  .panel{padding:20px}
+  .panel-head{display:flex;align-items:center;gap:9px;margin-bottom:13px;flex-wrap:wrap}
+  .panel-head h3{font-size:15px;font-weight:700}
+  .save-state{font-size:12.5px;color:var(--pine);font-weight:600}
+  .small{padding:7px 13px;font-size:13px;min-height:38px;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);display:inline-flex;align-items:center;gap:6px}
+  .small:hover{border-color:var(--ink-2)}
+  .small svg{width:14px;height:14px;stroke:var(--ink-2)}
+  .small.danger-txt{color:var(--danger)}
+  #sharedText{
+    width:100%;min-height:308px;resize:vertical;padding:15px;font-size:15px;line-height:1.8;
+    font-family:var(--font);color:var(--ink);caret-color:var(--seal);
+    background:var(--surface);border:1.5px solid var(--line);border-radius:10px;outline:none;
+  }
+  #sharedText:focus{border-color:var(--seal);box-shadow:0 0 0 3.5px rgba(174,58,38,.18)}
+  @media (max-width:919px){#sharedText{min-height:230px}}
+  .text-meta{margin-top:9px;font-size:12px;color:var(--ink-2)}
+  .drop{
+    border:1.5px dashed var(--line-strong);border-radius:10px;padding:18px 14px;text-align:center;
+    color:var(--ink-2);font-size:13.5px;line-height:1.7;cursor:pointer;background:#FBFBF9;
+  }
+  .drop b{color:var(--seal);font-weight:600}
+  .files{margin-top:6px}
+  .file-row{display:flex;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid var(--line)}
+  .file-row:last-child{border-bottom:none}
+  .file-ic{flex:none;width:38px;height:38px;border-radius:9px;background:var(--paper);border:1px solid var(--line);display:flex;align-items:center;justify-content:center}
+  .file-ic svg{width:18px;height:18px;stroke:var(--ink-2)}
+  .file-info{flex:1;min-width:0}
+  .file-name{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .file-sub{font-size:11.5px;color:var(--ink-2);margin-top:2px;font-variant-numeric:tabular-nums}
+  .icon-btn{width:38px;height:38px;border-radius:9px;border:1px solid var(--line);background:var(--surface);cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .icon-btn svg{width:16px;height:16px;stroke:var(--ink)}
+  .icon-btn.danger svg{stroke:var(--danger)}
+  .up-bar{height:5px;border-radius:99px;background:#E7E9E3;overflow:hidden;margin-top:7px}
+  .up-fill{height:100%;width:64%;background:var(--pine);border-radius:99px}
+  .up-status{font-size:11.5px;color:var(--ink-2);margin-top:4px;font-variant-numeric:tabular-nums}
+  .foot{margin-top:30px;text-align:center;color:var(--ink-2);font-size:12px;line-height:1.8}
+
+  /* ===== design notes (proposal only) ===== */
+  .notes{max-width:1080px;margin:26px auto 50px;padding:0 20px}
+  .notes-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:24px}
+  .notes h2{font-size:16px;margin-bottom:14px}
+  .swatches{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+  .sw{width:118px}
+  .sw .chip{height:52px;border-radius:9px;border:1px solid rgba(0,0,0,.08)}
+  .sw .n{font-size:12px;font-weight:600;margin-top:6px}
+  .sw .h{font-size:11.5px;color:var(--ink-2);font-family:var(--mono)}
+  .notes ul{margin:0 0 6px 18px;color:#333a34;font-size:13.5px;line-height:1.9}
+  .notes .cols{display:grid;grid-template-columns:1fr;gap:18px}
+  @media (min-width:820px){.notes .cols{grid-template-columns:1fr 1fr}}
+  .type-demo{border-top:1px solid var(--line);margin-top:16px;padding-top:16px;font-size:13.5px;color:#333a34;line-height:1.9}
+  .type-demo .serif{font-family:var(--serif);font-size:19px;color:var(--ink)}
+</style>
+</head>
+<body>
+
+<div class="chrome">
+  <h1>设计方案 v1（样稿，不是正式站）</h1>
+  <p>下面灰框里就是新界面长样子的静态样稿：点开关切换「进房页 / 房间页」。进房页可以真输入令牌试试——输满 5 位，右上角的印章会盖下去。正式站的功能一点没动，这一步只定样子。</p>
+  <div class="switch">
+    <button id="swJoin" class="on" type="button">进房页</button>
+    <button id="swRoom" type="button">房间页</button>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="app">
+    <div class="brand">
+      <span class="name">wo 与 ni 的共享空间</span>
+      <span class="sub">一个令牌，两个人，一间房</span>
+    </div>
+    <div class="rule"></div>
+
+    <!-- join -->
+    <section id="joinView" class="card">
+      <div class="join-top">
+        <div>
+          <h2>输入令牌进房</h2>
+          <p class="hint">想一个 5 位令牌，字母数字随便组合。第一次用它进来，房间自动建好；之后输入同一个令牌，看到的都是同一份内容。字母不分大小写。</p>
+        </div>
+        <span class="seal empty" id="sealPreview">· · ·</span>
+      </div>
+      <input id="codeInput" type="text" placeholder="ABC12" maxlength="5" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="5 位令牌">
+      <button class="btn btn-primary" id="joinBtn" type="button" disabled>进入房间</button>
+      <p class="join-note">进入后 7 天内免登录，同一台设备打开直接进房。<br>令牌就是房间的钥匙，只告诉你想分享的人。</p>
+    </section>
+
+    <!-- room -->
+    <section id="roomView">
+      <div class="card room-head">
+        <span class="seal">K7X2P</span>
+        <span class="who">当前房间 · <b>免登录至 12月7日 14:30</b></span>
+        <span class="sync"><span class="dot"></span>已同步</span>
+        <span class="spacer"></span>
+        <button class="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>刷新内容</button>
+        <button class="ghost" type="button">退出房间</button>
+      </div>
+      <div class="grid">
+        <div class="card panel">
+          <div class="panel-head">
+            <h3>共享文本</h3>
+            <span class="spacer"></span>
+            <span class="save-state">已保存</span>
+            <button class="small" type="button"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>复制</button>
+            <button class="small danger-txt" type="button">一键清空</button>
+          </div>
+          <textarea id="sharedText">周末去大理的票看好了：
+去程 周五 19:40， 回程 周日 21:05。
+民宿先订洱海边的那家，链接在下面文件里。
+
+要带的东西：充电宝、薄外套、相机电池 ×2</textarea>
+          <p class="text-meta">最后修改：11月30日 14:12</p>
+        </div>
+        <div class="card panel">
+          <div class="panel-head">
+            <h3>共享文件</h3>
+            <span class="spacer"></span>
+            <span style="font-size:12px;color:var(--ink-2)">单个 ≤ 500 MB · 最多 10 个</span>
+            <button class="small danger-txt" type="button">一键清空</button>
+          </div>
+          <div class="drop"><b>点这里选择文件</b><br>电脑上也可以把文件拖进来</div>
+          <div class="files">
+            <div class="file-row">
+              <span class="file-ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
+              <div class="file-info"><div class="file-name">大理民宿候选.pdf</div><div class="file-sub">2.40 MB · 11月30日 13:58</div></div>
+              <button class="icon-btn" type="button" aria-label="下载"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg></button>
+              <button class="icon-btn danger" type="button" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg></button>
+            </div>
+            <div class="file-row">
+              <span class="file-ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/></svg></span>
+              <div class="file-info"><div class="file-name">IMG_2041.jpg</div><div class="file-sub">3.10 MB · 11月30日 14:05</div>
+                <div class="up-bar"><div class="up-fill"></div></div><div class="up-status">上传中 1.98 MB / 3.10 MB</div></div>
+            </div>
+            <div class="file-row">
+              <span class="file-ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
+              <div class="file-info"><div class="file-name">行程单.docx</div><div class="file-sub">86.0 KB · 11月29日 21:44</div></div>
+              <button class="icon-btn" type="button" aria-label="下载"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg></button>
+              <button class="icon-btn danger" type="button" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="foot">woni.is-an.ai · 内容只属于持有同一令牌的人<br>请勿存放重要或敏感文件</p>
+    </section>
+  </div>
+</div>
+
+<div class="notes">
+  <div class="notes-card">
+    <h2>这套方案的设计决定</h2>
+    <div class="swatches">
+      <div class="sw"><div class="chip" style="background:#F4F4F1"></div><div class="n">纸面</div><div class="h">#F4F4F1</div></div>
+      <div class="sw"><div class="chip" style="background:#20241F"></div><div class="n">墨色（正文）</div><div class="h">#20241F</div></div>
+      <div class="sw"><div class="chip" style="background:#AE3A26"></div><div class="n">印泥红（主色）</div><div class="h">#AE3A26</div></div>
+      <div class="sw"><div class="chip" style="background:#2F6B57"></div><div class="n">松绿（同步/成功）</div><div class="h">#2F6B57</div></div>
+      <div class="sw"><div class="chip" style="background:#FFFFFF"></div><div class="n">卡面</div><div class="h">#FFFFFF</div></div>
+    </div>
+    <div class="cols">
+      <div>
+        <ul>
+          <li><b>唯一的记忆点：令牌变成一枚印章。</b>进房时输满 5 位，印章“啪”地盖下；房间页顶上，令牌也以印章的样子常驻。其他地方全部收敛。</li>
+          <li><b>去掉：</b>紫粉渐变、毛玻璃、两团模糊光晕、大圆角和漂浮阴影——旧版被三个 skill 同时点名的部分。</li>
+          <li><b>文件区从“一张张小卡片”改成清单：</b>分隔线分行，信息密度更高，扫读更快。</li>
+        </ul>
+      </div>
+      <div>
+        <ul>
+          <li><b>图标全换成线条 SVG</b>（下载、删除、复制、刷新），不再用 ↓ ✕ 字符。</li>
+          <li><b>按钮够大、焦点框清楚</b>：主按钮 46px，键盘焦点有明确描边，对比度全部 ≥ 4.5:1。</li>
+          <li><b>功能与文案零改动</b>：3 秒同步、500 MB 分片上传、进度条、一键清空、7 天免登录全保留，只换外观层。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="type-demo">
+      字体：标题用宋体气质的衬线体 <span class="serif">「wo 与 ni 的共享空间」</span>，像两个人合写的一封信；正文仍用系统黑体（加载快、国内不依赖外部字体）；令牌和数字用等宽体——它本来就是数据。
+    </div>
+  </div>
+</div>
+
+<script>
+  const join = document.getElementById('joinView'), room = document.getElementById('roomView');
+  const swJ = document.getElementById('swJoin'), swR = document.getElementById('swRoom');
+  function show(which){
+    join.style.display = which==='join' ? 'block' : 'none';
+    room.style.display = which==='room' ? 'block' : 'none';
+    swJ.classList.toggle('on', which==='join'); swR.classList.toggle('on', which==='room');
+  }
+  swJ.addEventListener('click', ()=>show('join'));
+  swR.addEventListener('click', ()=>show('room'));
+  const input = document.getElementById('codeInput'), seal = document.getElementById('sealPreview'), btn = document.getElementById('joinBtn');
+  input.addEventListener('input', ()=>{
+    const v = input.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5);
+    input.value = v;
+    btn.disabled = v.length !== 5;
+    if (v.length){ seal.textContent = v; seal.classList.remove('empty'); }
+    else { seal.textContent = '· · ·'; seal.classList.add('empty'); }
+    if (v.length === 5){ seal.classList.remove('stamp'); void seal.offsetWidth; seal.classList.add('stamp'); }
+  });
+  btn.addEventListener('click', ()=>show('room'));
+</script>
+</body>
+</html>
