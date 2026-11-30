@@ -354,6 +354,7 @@ function showJoin(msg){
   const e = $("joinError");
   if (msg){ e.textContent = msg; e.style.display = "block"; } else { e.style.display = "none"; }
   stopPoll();
+  normalizeCodeInput();
 }
 function showRoom(){
   $("joinView").style.display = "none";
