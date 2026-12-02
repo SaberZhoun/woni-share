@@ -274,7 +274,15 @@
 <script>
 "use strict";
 /* ===== config ===== */
-const API_BASE = "https://woni-share-api.azureauth.workers.dev";
+let API_BASE = "https://woni-api.static-studio.top";
+const API_FALLBACK = "https://woni-share-api.azureauth.workers.dev";
+async function rawFetch(path, opts){
+  try{ return await fetch(API_BASE + path, opts); }
+  catch(e){
+    if (API_BASE !== API_FALLBACK){ API_BASE = API_FALLBACK; return await fetch(API_BASE + path, opts); }
+    throw e;
+  }
+}
 const SESSION_KEY = "woniShareSession";
 const MAX_FILE = 500 * 1024 * 1024;
 const MAX_FILES = 10;
@@ -335,7 +343,7 @@ async function api(path, opts = {}){
     headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(opts.body);
   }
-  const res = await fetch(API_BASE + path, Object.assign({}, opts, {headers}));
+  const res = await rawFetch(path, Object.assign({}, opts, {headers}));
   let data = null;
   try{ data = await res.json(); }catch(e){}
   if (res.status === 401){
@@ -387,7 +395,7 @@ $("joinForm").addEventListener("submit", async ev => {
   const btn = $("joinBtn");
   btn.disabled = true; btn.textContent = "正在进入……";
   try{
-    const res = await fetch(API_BASE + "/api/join", {
+    const res = await rawFetch("/api/join", {
       method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({code})
     });
@@ -502,7 +510,7 @@ async function authedFetch(path, opts = {}){
   const s = getSession();
   const headers = Object.assign({}, opts.headers || {});
   if (s) headers["Authorization"] = "Bearer " + s.token;
-  const res = await fetch(API_BASE + path, Object.assign({}, opts, {headers}));
+  const res = await rawFetch(path, Object.assign({}, opts, {headers}));
   if (res.status === 401){
     clearSession();
     showJoin("登录已过期，请重新输入令牌");
