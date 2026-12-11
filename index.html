@@ -173,7 +173,7 @@
     word-break:break-word;
   }
   @media (max-width:640px){.editor{padding:14px 18px 26px;min-height:360px;font-size:16px}}
-  .editor:empty::before{content:attr(data-placeholder);color:var(--ink-3);pointer-events:none}
+  .editor:empty::before{content:attr(data-placeholder);color:#B7C2B9;pointer-events:none}
   .editor h2{font-family:var(--serif);font-size:23px;line-height:1.45;margin:14px 0 8px;letter-spacing:.02em}
   .editor p{margin:0 0 10px}
   .editor p.img-guard{margin:0;min-height:1.9em}
@@ -233,7 +233,7 @@
     border:2px solid #CFE0D6;border-top-color:var(--pine);animation:spin .8s linear infinite;
   }
   @keyframes spin{to{transform:rotate(360deg)}}
-  .editor.is-empty::before{content:attr(data-placeholder);color:var(--ink-3);pointer-events:none}
+  .editor.is-empty::before{content:attr(data-placeholder);color:#B7C2B9;pointer-events:none}
   /* confirm modal */
   .modal-overlay{position:fixed;inset:0;background:rgba(18,32,25,.48);display:none;align-items:center;justify-content:center;z-index:70;padding:20px}
   .modal-overlay.show{display:flex}
@@ -248,6 +248,9 @@
   .field-label{display:block;font-size:13px;font-weight:600;color:var(--ink-2);margin:14px 0 6px;text-align:left}
   .field-input{width:100%;padding:12px 14px;font-size:16px;border:1.5px solid #C4CCC4;border-radius:12px;background:var(--sheet);color:var(--ink);outline:none;box-sizing:border-box}
   .field-input:focus{border-color:var(--pine);box-shadow:0 0 0 3.5px rgba(30,91,74,.18)}
+  .field-input.invalid{border-color:#C0392B!important;box-shadow:0 0 0 3px rgba(192,57,43,.14)}
+  .field-error{display:none;color:#C0392B;font-size:13px;line-height:1.6;margin-top:8px}
+  .field-error.show{display:block}
   .field-note{font-size:12.5px;color:var(--ink-3);line-height:1.7;margin-top:8px;text-align:left}
   .random-code{font-family:var(--mono);font-size:34px;font-weight:700;letter-spacing:10px;text-align:center;padding:14px 0 4px;color:var(--ink)}
   .dissolve-banner{display:none;align-items:center;gap:12px;padding:12px 18px;border-radius:14px;background:#F9E9E4;border:1px solid rgba(179,38,30,.35);color:#7C2D1E;font-size:14px}
@@ -269,7 +272,7 @@
   <div class="topbar-in">
     <div class="brand">
       <h1>wo 与 ni 的共享空间</h1>
-      <p>一个房间号，一把密码，一间房</p>
+      <p>一个房间号，一串密码，一间房</p>
     </div>
     <div class="spacer"></div>
     <div class="room-meta" id="roomMeta" style="display:none">
@@ -300,7 +303,7 @@
       <input id="codeInput" type="text" placeholder="ABC12" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false">
       <label class="field-label" for="joinPassword">房间密码</label>
       <input class="field-input" id="joinPassword" type="password" autocomplete="current-password" placeholder="请输入房间密码（至少 4 位）">
-      <p class="field-note">输入已有房间号并填写正确密码即可进入；<b>若该房间号尚不存在，系统将直接创建新房间</b>，并以您填写的密码作为房间密码（密码不得与房间号相同）。早期创建的房间默认密码为房间号（全大写），进入后可自行修改。</p>
+      <p class="field-note">输入已有房间号并填写正确密码即可进入；<b>若该房间号尚不存在，系统将直接创建新房间</b>，并以您填写的密码作为房间密码（密码不得与房间号相同）。</p>
       <button class="btn btn-primary join-btn" id="joinBtn" type="submit" disabled>进入 / 创建房间</button>
     </form>
 
@@ -437,6 +440,7 @@
       <label class="field-label" for="pwNew2">再输入一次确认</label>
       <input class="field-input" id="pwNew2" type="password" autocomplete="new-password">
     </div>
+    <p class="field-error" id="pwModalError"></p>
     <div class="modal-actions" style="margin-top:20px">
       <button class="btn btn-ghost" id="pwModalCancel" type="button">取消</button>
       <button class="btn btn-primary" id="pwModalOk" type="button">确认</button>
@@ -449,6 +453,7 @@
     <p class="modal-note">解散后，房间内的文字、图片和全部文件将被删除，且无法恢复。请输入房间密码以确认操作。</p>
     <label class="field-label" for="dissolvePassword">房间密码</label>
     <input class="field-input" id="dissolvePassword" type="password" autocomplete="current-password">
+    <p class="field-error" id="dissolveError"></p>
     <div class="radio-row">
       <label><input type="radio" name="dissolveMode" value="now" checked> 立即解散</label>
       <label><input type="radio" name="dissolveMode" value="later"> 定时解散</label>
@@ -743,44 +748,77 @@ $("refreshBtn").addEventListener("click", () => loadRoom(false));
 
 /* ===== password modal (change password / confirm with password) ===== */
 let pwModalResolve = null;
-function openPwModal({title, note, showOld, showNew, okText}){
+let pwModalSubmit = null;
+function pwModalShowError(fieldId, msg){
+  ["pwOld","pwNew","pwNew2"].forEach(id => $(id).classList.remove("invalid"));
+  const err = $("pwModalError");
+  if (!msg){ err.textContent = ""; err.classList.remove("show"); return; }
+  err.textContent = msg; err.classList.add("show");
+  if (fieldId){ $(fieldId).classList.add("invalid"); $(fieldId).focus(); }
+}
+["pwOld","pwNew","pwNew2"].forEach(id =>
+  $(id).addEventListener("input", () => pwModalShowError(null, null)));
+/* onSubmit(values) returns null on success (modal closes), or
+   {field, message} to keep the modal open with inline red error. */
+function openPwModal({title, note, showOld, showNew, okText, onSubmit}){
   $("pwModalTitle").textContent = title;
   $("pwModalNote").textContent = note || "";
   $("pwOldWrap").style.display = showOld ? "" : "none";
   $("pwNewWrap").style.display = showNew ? "" : "none";
   $("pwModalOk").textContent = okText || "确认";
   $("pwOld").value = ""; $("pwNew").value = ""; $("pwNew2").value = "";
+  pwModalShowError(null, null);
+  pwModalSubmit = onSubmit || null;
   $("pwModalOverlay").classList.add("show");
   setTimeout(() => (showOld ? $("pwOld") : $("pwNew")).focus(), 50);
   return new Promise(resolve => { pwModalResolve = resolve; });
 }
 function closePwModal(result){
   $("pwModalOverlay").classList.remove("show");
+  pwModalSubmit = null;
   if (pwModalResolve) pwModalResolve(result);
   pwModalResolve = null;
 }
 $("pwModalCancel").addEventListener("click", () => closePwModal(null));
-$("pwModalOk").addEventListener("click", () => {
-  closePwModal({oldPassword: $("pwOld").value, newPassword: $("pwNew").value,
-    newPassword2: $("pwNew2").value});
+$("pwModalOk").addEventListener("click", async () => {
+  const values = {oldPassword: $("pwOld").value, newPassword: $("pwNew").value,
+    newPassword2: $("pwNew2").value};
+  if (!pwModalSubmit){ closePwModal(values); return; }
+  $("pwModalOk").disabled = true;
+  try{
+    const problem = await pwModalSubmit(values);
+    if (problem){ pwModalShowError(problem.field, problem.message); return; }
+    closePwModal(values);
+  } finally { $("pwModalOk").disabled = false; }
 });
 
 $("changePwBtn").addEventListener("click", async () => {
-  const r = await openPwModal({
+  let changed = false;
+  await openPwModal({
     title: "修改房间密码",
-    note: "早期创建的房间，原密码默认为房间号（全大写）。修改后，其他设备需使用新密码重新进入；新密码不得与房间号相同。",
+    note: "修改后，其他设备需使用新密码重新进入；新密码不得与房间号相同。",
     showOld: true, showNew: true, okText: "确认修改",
+    onSubmit: async (r) => {
+      if (!r.oldPassword) return {field:"pwOld", message:"请输入原密码。"};
+      if (!PW_RE.test(r.newPassword))
+        return {field:"pwNew", message:"新密码长度至少为 4 位，且仅可包含英文、数字和符号。"};
+      const sess = getSession();
+      if (sess && r.newPassword.toUpperCase() === sess.code)
+        return {field:"pwNew", message:"密码不得与房间号相同，请重新设置。"};
+      if (r.newPassword !== r.newPassword2)
+        return {field:"pwNew2", message:"两次输入的新密码不一致，请重新输入。"};
+      try{
+        await api("/api/room/password", {method:"POST",
+          body:{oldPassword: r.oldPassword, newPassword: r.newPassword}});
+      }catch(err){
+        if (err.message === "unauthorized") return {field:null, message:"您的登录状态已过期，请重新进入房间。"};
+        return {field:"pwOld", message: err.message};
+      }
+      changed = true;
+      return null;
+    },
   });
-  if (!r) return;
-  if (!PW_RE.test(r.newPassword)){ toast("新密码长度至少为 4 位，且仅可包含英文、数字和符号。"); return; }
-  const sess = getSession();
-  if (sess && r.newPassword.toUpperCase() === sess.code){ toast("密码不得与房间号相同，请重新设置。"); return; }
-  if (r.newPassword !== r.newPassword2){ toast("两次输入的新密码不一致，请重新输入。"); return; }
-  try{
-    await api("/api/room/password", {method:"POST",
-      body:{oldPassword: r.oldPassword, newPassword: r.newPassword}});
-    toast("房间密码已修改成功。");
-  }catch(err){ if (err.message !== "unauthorized") toast(err.message); }
+  if (changed) toast("房间密码已修改成功。");
 });
 
 /* ===== dissolve room ===== */
@@ -798,7 +836,16 @@ function updateDissolveBanner(dissolveAt){
     banner.classList.add("show");
   } else banner.classList.remove("show");
 }
+function dissolveShowError(msg){
+  const err = $("dissolveError");
+  $("dissolvePassword").classList.toggle("invalid", !!msg);
+  err.textContent = msg || "";
+  err.classList.toggle("show", !!msg);
+  if (msg) $("dissolvePassword").focus();
+}
+$("dissolvePassword").addEventListener("input", () => dissolveShowError(null));
 $("dissolveBtn").addEventListener("click", () => {
+  dissolveShowError(null);
   $("dissolvePassword").value = "";
   document.querySelector('input[name="dissolveMode"][value="now"]').checked = true;
   $("dissolveLater").style.display = "none";
@@ -822,7 +869,7 @@ document.querySelectorAll('input[name="dissolveWhen"]').forEach(r =>
   }));
 $("dissolveOk").addEventListener("click", async () => {
   const password = $("dissolvePassword").value;
-  if (!password){ toast("请输入房间密码以确认操作。"); return; }
+  if (!password){ dissolveShowError("请输入房间密码以确认操作。"); return; }
   const mode = document.querySelector('input[name="dissolveMode"]:checked').value;
   let at = null;
   if (mode === "later"){
@@ -856,21 +903,28 @@ $("dissolveOk").addEventListener("click", async () => {
     }
   }catch(err){
     startPoll();
-    if (err.message !== "unauthorized") toast(err.message);
+    if (err.message !== "unauthorized") dissolveShowError(err.message);
   }
 });
 $("cancelDissolveBtn").addEventListener("click", async () => {
-  const r = await openPwModal({
+  let done = false;
+  await openPwModal({
     title: "取消定时解散",
     note: "请输入房间密码，以确认取消定时解散。",
     showOld: true, showNew: false, okText: "确认取消解散",
+    onSubmit: async (r) => {
+      if (!r.oldPassword) return {field:"pwOld", message:"请输入房间密码。"};
+      try{
+        await api("/api/room/dissolve", {method:"DELETE", body:{password: r.oldPassword}});
+      }catch(err){
+        if (err.message === "unauthorized") return {field:null, message:"您的登录状态已过期，请重新进入房间。"};
+        return {field:"pwOld", message: err.message};
+      }
+      done = true;
+      return null;
+    },
   });
-  if (!r) return;
-  try{
-    await api("/api/room/dissolve", {method:"DELETE", body:{password: r.oldPassword}});
-    updateDissolveBanner(null);
-    toast("已取消定时解散设置。");
-  }catch(err){ if (err.message !== "unauthorized") toast(err.message); }
+  if (done){ updateDissolveBanner(null); toast("已取消定时解散设置。"); }
 });
 
 /* ===== files panel: collapsible + per-room entry preference ===== */
@@ -1114,12 +1168,28 @@ function markDirty(){
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveContent, 900);
 }
+function normalizeEmptyEditor(){
+  if (editor.innerText.trim() || editor.querySelector("img,.img-uploading")) return false;
+  if (editor.innerHTML !== "") editor.innerHTML = "";
+  const sel = getSelection();
+  if (document.activeElement === editor || editor.contains(sel.anchorNode)){
+    const r = document.createRange();
+    r.setStart(editor, 0); r.collapse(true);
+    sel.removeAllRanges(); sel.addRange(r);
+  }
+  refreshEmptyState();
+  return true;
+}
 editor.addEventListener("input", () => {
   editor.querySelectorAll("p.img-guard").forEach(p => {
     if (p.textContent.trim()) p.classList.remove("img-guard");
   });
+  normalizeEmptyEditor();
   markDirty();
 });
+editor.addEventListener("cut", () => setTimeout(() => {
+  if (normalizeEmptyEditor()) markDirty();
+}, 0));
 async function saveContent(){
   const html = serializeEditor();
   const text = editor.innerText.replace(/\n{3,}/g, "\n\n").trim();
@@ -1139,10 +1209,106 @@ async function saveContent(){
 
 /* ===== toolbar ===== */
 function exec(cmd, val){ editor.focus(); document.execCommand(cmd, false, val || null); markDirty(); }
+const INLINE_CMDS = ["bold","italic","underline","strikeThrough"];
 document.querySelectorAll("[data-cmd]").forEach(b =>
-  b.addEventListener("mousedown", e => { e.preventDefault(); exec(b.dataset.cmd); }));
-$("h2Btn").addEventListener("mousedown", e => { e.preventDefault(); exec("formatBlock", "h2"); });
-$("quoteBtn").addEventListener("mousedown", e => { e.preventDefault(); exec("formatBlock", "blockquote"); });
+  b.addEventListener("mousedown", e => {
+    e.preventDefault();
+    const cmd = b.dataset.cmd;
+    const sel = getSelection();
+    const hadSelection = sel.rangeCount && !sel.isCollapsed
+      && editor.contains(sel.anchorNode);
+    exec(cmd);
+    /* Formatting a selection must affect only that selection: collapse
+       to its end and switch the typing style back off, so following
+       text is not formatted too. */
+    if (hadSelection && INLINE_CMDS.includes(cmd)){
+      const s2 = getSelection();
+      if (s2.rangeCount) s2.collapseToEnd();
+      if (document.queryCommandState(cmd)) document.execCommand(cmd, false, null);
+    }
+  }));
+function caretBlock(){
+  const sel = getSelection();
+  if (!sel.rangeCount) return null;
+  let node = sel.anchorNode;
+  if (node && node.nodeType === 3) node = node.parentElement;
+  while (node && node !== editor){
+    if (/^(P|H2|BLOCKQUOTE|LI|DIV)$/.test(node.tagName)) return node;
+    node = node.parentElement;
+  }
+  return null;
+}
+function caretAncestor(tag){
+  const sel = getSelection();
+  if (!sel.rangeCount) return null;
+  let node = sel.anchorNode;
+  if (node && node.nodeType === 3) node = node.parentElement;
+  while (node && node !== editor){
+    if (node.tagName === tag) return node;
+    node = node.parentElement;
+  }
+  return null;
+}
+/* Heading toggles: H2 -> paragraph when already a heading. */
+$("h2Btn").addEventListener("mousedown", e => {
+  e.preventDefault();
+  editor.focus();
+  const block = caretBlock();
+  document.execCommand("formatBlock", false,
+    block && block.tagName === "H2" ? "p" : "h2");
+  markDirty();
+});
+/* Quote toggles: unwrap the blockquote when already quoted. */
+$("quoteBtn").addEventListener("mousedown", e => {
+  e.preventDefault();
+  editor.focus();
+  const quote = caretAncestor("BLOCKQUOTE");
+  if (!quote){
+    document.execCommand("formatBlock", false, "blockquote");
+  } else {
+    const sel = getSelection();
+    const offset = sel.rangeCount ? sel.anchorOffset : 0;
+    const anchor = sel.rangeCount ? sel.anchorNode : null;
+    const frag = document.createDocumentFragment();
+    while (quote.firstChild) frag.appendChild(quote.firstChild);
+    if (!frag.childNodes.length){
+      const p = document.createElement("p"); p.innerHTML = "<br>"; frag.appendChild(p);
+    } else if (![...frag.childNodes].some(n => /^(P|H2|UL|OL|DIV)$/.test(n.nodeName || ""))){
+      const p = document.createElement("p");
+      p.appendChild(frag); frag.appendChild(p);
+    }
+    quote.replaceWith(frag);
+    if (anchor && editor.contains(anchor)){
+      const r = document.createRange();
+      r.setStart(anchor, Math.min(offset, anchor.textContent ? anchor.textContent.length : 0));
+      r.collapse(true);
+      sel.removeAllRanges(); sel.addRange(r);
+    }
+  }
+  refreshEmptyState();
+  markDirty();
+});
+/* Enter on an empty line inside a quote exits the quote. */
+editor.addEventListener("keydown", e => {
+  if (e.key !== "Enter" || e.shiftKey) return;
+  const quote = caretAncestor("BLOCKQUOTE");
+  if (!quote) return;
+  if (caretAncestor("LI")) return; /* list handling stays native */
+  const block = caretBlock();
+  const current = block && block !== quote ? block : quote;
+  if (current.textContent.trim()) return;
+  e.preventDefault();
+  const p = document.createElement("p");
+  p.innerHTML = "<br>";
+  quote.after(p);
+  if (current !== quote) current.remove();
+  else quote.remove();
+  const r = document.createRange();
+  r.setStart(p, 0); r.collapse(true);
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  refreshEmptyState();
+  markDirty();
+});
 
 /* remember caret so insert-image lands where the user was */
 let savedRange = null;
