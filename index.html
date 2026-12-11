@@ -299,22 +299,22 @@
       <label class="field-label" for="codeInput">房间号（5 位字母或数字，不分大小写）</label>
       <input id="codeInput" type="text" placeholder="ABC12" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false">
       <label class="field-label" for="joinPassword">房间密码</label>
-      <input class="field-input" id="joinPassword" type="password" autocomplete="current-password" placeholder="至少 4 位，英文、数字和符号">
-      <p class="field-note">输入已存在的房间号并填对密码即可进入；<b>如果这个房间号还不存在，会直接新建一个房间</b>，并以你填的密码作为房间密码。以前的老房间，默认密码就是房间号本身（全大写），进去后可以改。</p>
+      <input class="field-input" id="joinPassword" type="password" autocomplete="current-password" placeholder="请输入房间密码（至少 4 位）">
+      <p class="field-note">输入已有房间号并填写正确密码即可进入；<b>若该房间号尚不存在，系统将直接创建新房间</b>，并以您填写的密码作为房间密码（密码不得与房间号相同）。早期创建的房间默认密码为房间号（全大写），进入后可自行修改。</p>
       <button class="btn btn-primary join-btn" id="joinBtn" type="submit" disabled>进入 / 创建房间</button>
     </form>
 
     <form id="randomForm" autocomplete="off" style="display:none">
-      <p class="field-note" style="margin-top:0">系统为你随机生成一个没人用过的房间号，你只需要设置密码。</p>
+      <p class="field-note" style="margin-top:0">系统将为您随机生成一个未被占用的房间号，您只需设置房间密码。</p>
       <div class="random-code" id="randomCode">·····</div>
       <button class="btn btn-ghost" type="button" id="regenBtn" style="width:100%;justify-content:center">换一个房间号</button>
       <label class="field-label" for="randomPassword">设置房间密码</label>
-      <input class="field-input" id="randomPassword" type="password" autocomplete="new-password" placeholder="至少 4 位，英文、数字和符号，不能和房间号相同">
+      <input class="field-input" id="randomPassword" type="password" autocomplete="new-password" placeholder="至少 4 位，英文、数字和符号，不得与房间号相同">
       <label class="field-label" for="randomPassword2">再输入一次确认</label>
-      <input class="field-input" id="randomPassword2" type="password" autocomplete="new-password" placeholder="两次密码要一致">
+      <input class="field-input" id="randomPassword2" type="password" autocomplete="new-password" placeholder="请再次输入密码">
       <button class="btn btn-primary join-btn" id="randomBtn" type="submit" disabled>创建并进入房间</button>
     </form>
-    <p class="join-note">进入后 7 天内免登录，同一台设备打开直接进房。<br>房间号加密码就是钥匙，只告诉你想分享的人。</p>
+    <p class="join-note">进入后 7 天内免登录，同一设备可直接进入房间。<br>房间号与密码为进入凭证，请仅告知您希望分享的对象。</p>
   </section>
   <footer>woni.hidns.cc · 内容只属于持有同一房间号和密码的人<br>请勿存放重要或敏感文件</footer>
 </main>
@@ -346,7 +346,7 @@
         <div class="files-content">
           <div id="uploadList"></div>
           <div id="fileList"></div>
-          <div class="drop" id="dropZone"><b>点这里选择文件</b>，或把文件拖进来<br>单个 ≤ 500 MB · 最多 10 个</div>
+          <div class="drop" id="dropZone"><b>点击选择文件</b>，或把文件拖进来<br>单个 ≤ 500 MB · 最多 10 个</div>
           <input type="file" id="fileInput" hidden multiple>
           <div class="files-actions"><button class="btn btn-ghost danger-txt" type="button" id="clearFilesBtn">清空全部文件</button></div>
 
@@ -408,7 +408,7 @@
     </div>
 
     <div class="editor" id="editor" contenteditable="true" spellcheck="false"
-         data-placeholder="在这里写点什么，同房间的人都能看到、修改……也可以直接把图片粘贴进来。"></div>
+         data-placeholder="在此输入内容，同房间成员均可查看和编辑；图片可直接粘贴至文中。"></div>
   </section>
 
 
@@ -433,7 +433,7 @@
     </div>
     <div id="pwNewWrap">
       <label class="field-label" for="pwNew">新密码</label>
-      <input class="field-input" id="pwNew" type="password" autocomplete="new-password" placeholder="至少 4 位，英文、数字和符号，不能和房间号相同">
+      <input class="field-input" id="pwNew" type="password" autocomplete="new-password" placeholder="至少 4 位，英文、数字和符号，不得与房间号相同">
       <label class="field-label" for="pwNew2">再输入一次确认</label>
       <input class="field-input" id="pwNew2" type="password" autocomplete="new-password">
     </div>
@@ -446,7 +446,7 @@
 <div class="modal-overlay" id="dissolveOverlay">
   <div class="modal">
     <h3>解散房间</h3>
-    <p class="modal-note">解散会删除整个房间，包括里面的文字、图片和全部文件，无法恢复。请输入房间密码确认。</p>
+    <p class="modal-note">解散后，房间内的文字、图片和全部文件将被删除，且无法恢复。请输入房间密码以确认操作。</p>
     <label class="field-label" for="dissolvePassword">房间密码</label>
     <input class="field-input" id="dissolvePassword" type="password" autocomplete="current-password">
     <div class="radio-row">
@@ -469,7 +469,7 @@
       <div id="dissolveAtWrap" style="display:none;margin-top:10px">
         <input class="field-input" id="dissolveAt" type="datetime-local" step="1">
       </div>
-      <p class="field-note">最短 5 分钟，最长 1 个月。到时间后房间和里面所有数据自动删除。</p>
+      <p class="field-note">解散时间须在 5 分钟至 1 个月之间。到达设定时间后，房间及全部数据将自动删除。</p>
     </div>
     <div class="modal-actions" style="margin-top:20px">
       <button class="btn btn-ghost" id="dissolveCancel" type="button">取消</button>
@@ -553,10 +553,10 @@ async function api(path, opts = {}){
   try{ data = await res.clone().json(); }catch(e){}
   if (res.status === 401){
     clearSession();
-    showJoin(data && data.error ? data.error : "登录已过期，请重新输入房间号和密码");
+    showJoin(data && data.error ? data.error : "您的登录状态已过期，请重新输入房间号和密码。");
     throw new Error("unauthorized");
   }
-  if (!res.ok) throw new Error((data && data.error) || ("请求失败（" + res.status + "）"));
+  if (!res.ok) throw new Error((data && data.error) || ("抱歉，操作失败（错误代码 " + res.status + "），请稍后重试。"));
   return data;
 }
 async function authedFetch(path, opts = {}){
@@ -566,7 +566,7 @@ async function authedFetch(path, opts = {}){
   const res = await rawFetch(path, Object.assign({}, opts, {headers}));
   if (res.status === 401){
     clearSession();
-    showJoin("登录已过期，请重新输入房间号和密码");
+    showJoin("您的登录状态已过期，请重新输入房间号和密码。");
     throw new Error("unauthorized");
   }
   return res;
@@ -626,11 +626,11 @@ async function doJoin(code, password, mode, btn, btnText){
       body: JSON.stringify({code, password, mode})
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error((data && data.error) || "进入失败，请稍后再试");
+    if (!res.ok) throw new Error((data && data.error) || "抱歉，进入房间失败，请稍后重试。");
     setSession({token:data.token, code:data.code, expiresAt:data.expiresAt});
     showRoom();
     await loadRoom(true);
-    toast(data.created ? "新房间已创建，房间号 " + data.code : "已进入房间 " + data.code);
+    toast(data.created ? "新房间创建成功，房间号为 " + data.code + "。" : "已成功进入房间 " + data.code + "。");
     return true;
   }catch(err){
     joinError(err.message);
@@ -666,7 +666,7 @@ async function fetchRandomCode(){
   try{
     const res = await rawFetch("/api/random-code", {method:"POST"});
     const data = await res.json().catch(() => null);
-    if (!res.ok || !data.code) throw new Error((data && data.error) || "生成失败");
+    if (!res.ok || !data.code) throw new Error((data && data.error) || "抱歉，房间号生成失败，请稍后重试。");
     randomCodeValue = data.code;
     $("randomCode").textContent = data.code;
   }catch(err){ joinError(err.message); }
@@ -692,7 +692,7 @@ function setJoinTab(random){
 $("tabJoin").addEventListener("click", () => setJoinTab(false));
 $("tabRandom").addEventListener("click", () => setJoinTab(true));
 
-$("leaveBtn").addEventListener("click", () => { clearSession(); showJoin(); toast("已退出房间"); });
+$("leaveBtn").addEventListener("click", () => { clearSession(); showJoin(); toast("您已退出房间。"); });
 $("refreshBtn").addEventListener("click", () => loadRoom(false));
 
 /* ===== password modal (change password / confirm with password) ===== */
@@ -722,18 +722,18 @@ $("pwModalOk").addEventListener("click", () => {
 $("changePwBtn").addEventListener("click", async () => {
   const r = await openPwModal({
     title: "修改房间密码",
-    note: "老房间的原密码默认是房间号全大写。修改后，其他设备需要用新密码重新进入。",
+    note: "早期创建的房间，原密码默认为房间号（全大写）。修改后，其他设备需使用新密码重新进入；新密码不得与房间号相同。",
     showOld: true, showNew: true, okText: "确认修改",
   });
   if (!r) return;
-  if (!PW_RE.test(r.newPassword)){ toast("新密码至少 4 位，只能用英文、数字和符号"); return; }
+  if (!PW_RE.test(r.newPassword)){ toast("新密码长度至少为 4 位，且仅可包含英文、数字和符号。"); return; }
   const sess = getSession();
-  if (sess && r.newPassword.toUpperCase() === sess.code){ toast("密码不能和房间号相同"); return; }
-  if (r.newPassword !== r.newPassword2){ toast("两次输入的新密码不一致"); return; }
+  if (sess && r.newPassword.toUpperCase() === sess.code){ toast("密码不得与房间号相同，请重新设置。"); return; }
+  if (r.newPassword !== r.newPassword2){ toast("两次输入的新密码不一致，请重新输入。"); return; }
   try{
     await api("/api/room/password", {method:"POST",
       body:{oldPassword: r.oldPassword, newPassword: r.newPassword}});
-    toast("密码已修改");
+    toast("房间密码已修改成功。");
   }catch(err){ if (err.message !== "unauthorized") toast(err.message); }
 });
 
@@ -748,7 +748,7 @@ function updateDissolveBanner(dissolveAt){
   const banner = $("dissolveBanner");
   if (dissolveAt && dissolveAt > Date.now()){
     $("dissolveBannerText").textContent =
-      "本房间将于 " + fmtDateTime(dissolveAt) + " 自动解散，里面所有数据会被删除。";
+      "本房间将于 " + fmtDateTime(dissolveAt) + " 自动解散，届时房间内全部数据将被删除。";
     banner.classList.add("show");
   } else banner.classList.remove("show");
 }
@@ -776,7 +776,7 @@ document.querySelectorAll('input[name="dissolveWhen"]').forEach(r =>
   }));
 $("dissolveOk").addEventListener("click", async () => {
   const password = $("dissolvePassword").value;
-  if (!password){ toast("请输入房间密码确认"); return; }
+  if (!password){ toast("请输入房间密码以确认操作。"); return; }
   const mode = document.querySelector('input[name="dissolveMode"]:checked').value;
   let at = null;
   if (mode === "later"){
@@ -784,18 +784,18 @@ $("dissolveOk").addEventListener("click", async () => {
     if (when === "after"){
       const v = Number($("dissolveAfterValue").value);
       const unit = Number($("dissolveAfterUnit").value);
-      if (!(v > 0)){ toast("请输入多长时间之后解散"); return; }
+      if (!(v > 0)){ toast("请填写解散时间间隔。"); return; }
       at = Date.now() + v * unit;
     } else {
       const v = $("dissolveAt").value;
-      if (!v){ toast("请选择解散的日期时间"); return; }
+      if (!v){ toast("请选择解散的日期和时间。"); return; }
       at = new Date(v).getTime();
     }
-    if (at < Date.now() + 5 * 60 * 1000 - 60000){ toast("定时解散最短 5 分钟"); return; }
-    if (at > Date.now() + 30 * 24 * 3600 * 1000){ toast("定时解散最长 1 个月"); return; }
-    if (!await askConfirm("确定要在 " + fmtDateTime(at) + " 解散这个房间吗？到时所有数据会被删除。", "确认定时解散")) return;
+    if (at < Date.now() + 5 * 60 * 1000 - 60000){ toast("定时解散时间不得短于 5 分钟，请重新设置。"); return; }
+    if (at > Date.now() + 30 * 24 * 3600 * 1000){ toast("定时解散时间不得超过 1 个月，请重新设置。"); return; }
+    if (!await askConfirm("确定将解散时间设置为 " + fmtDateTime(at) + " 吗？到达该时间后，房间及全部数据将被删除。", "确认定时解散")) return;
   } else {
-    if (!await askConfirm("确定要立即解散这个房间吗？文字、图片和全部文件都会被删除，无法恢复。", "立即解散")) return;
+    if (!await askConfirm("确定要立即解散该房间吗？房间内的文字、图片和全部文件将被删除，且无法恢复。", "立即解散")) return;
   }
   stopPoll();
   try{
@@ -803,10 +803,10 @@ $("dissolveOk").addEventListener("click", async () => {
     $("dissolveOverlay").classList.remove("show");
     if (data.dissolved){
       clearSession();
-      showJoin("房间已解散，里面所有数据已删除。");
+      showJoin("房间已解散，房间内全部数据文件已删除。。");
     } else {
       updateDissolveBanner(data.dissolveAt);
-      toast("已设置定时解散：" + fmtDateTime(data.dissolveAt));
+      toast("定时解散已设置，解散时间为：" + fmtDateTime(data.dissolveAt));
     }
   }catch(err){
     startPoll();
@@ -816,14 +816,14 @@ $("dissolveOk").addEventListener("click", async () => {
 $("cancelDissolveBtn").addEventListener("click", async () => {
   const r = await openPwModal({
     title: "取消定时解散",
-    note: "输入房间密码确认取消。",
+    note: "请输入房间密码，以确认取消定时解散。",
     showOld: true, showNew: false, okText: "确认取消解散",
   });
   if (!r) return;
   try{
     await api("/api/room/dissolve", {method:"DELETE", body:{password: r.oldPassword}});
     updateDissolveBanner(null);
-    toast("已取消定时解散");
+    toast("已取消定时解散设置。");
   }catch(err){ if (err.message !== "unauthorized") toast(err.message); }
 });
 
@@ -859,7 +859,7 @@ document.querySelectorAll("[data-pref]").forEach(b => b.addEventListener("click"
      panel to open so they can see what they just chose. The chosen
      preference takes effect on next entry. */
   setFilesOpen(true, false);
-  toast("已记住：进入这个房间时文件窗口" +
+  toast("设置已保存：进入该房间时，文件窗口将" +
     ({closed:"每次关闭", open:"每次打开", remember:"记住上次状态"})[b.dataset.pref]);
 }));
 
@@ -981,7 +981,7 @@ const imgUrlCache = new Map();
 const imgDataCache = new Map();
 async function fetchImageBlob(id){
   const res = await authedFetch("/api/images/" + encodeURIComponent(id));
-  if (!res.ok) throw new Error("图片加载失败");
+  if (!res.ok) throw new Error("图片加载失败，请刷新页面后重试。");
   return await res.blob();
 }
 async function resolveImages(root){
@@ -1056,7 +1056,7 @@ async function loadRoom(first){
     lastTextUpdatedAt = remoteTs;
     updateDissolveBanner(data.dissolveAt || null);
     renderFiles(data.files || []);
-    if (!first) toast("已刷新内容");
+    if (!first) toast("内容已刷新。");
   }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
 let saveTimer = null;
@@ -1086,7 +1086,7 @@ async function saveContent(){
     lastTextUpdatedAt = data.textUpdatedAt || Date.now();
     s.textContent = "已保存"; s.className = "save-state ok";
   }catch(e){
-    s.textContent = "保存失败";
+    s.textContent = "保存失败，请检查网络后重试";
     if (e.message !== "unauthorized") toast(e.message);
   }
 }
@@ -1161,7 +1161,7 @@ async function uploadBlob(file, kind, onProgress){
     });
     if (!res.ok){
       let d = null; try{ d = await res.json(); }catch(e){}
-      throw new Error((d && d.error) || "上传中断，请重试");
+      throw new Error((d && d.error) || "上传已中断，请重试。");
     }
     sent += buf.byteLength;
     if (onProgress) onProgress(file.size ? Math.round(sent / file.size * 100) : 100);
@@ -1262,10 +1262,10 @@ editor.addEventListener("paste", e => {
             img.src = p.src; img.alt = p.alt;
             ph.replaceWith(img);
             normalizeImages();
-            toast("有图片没能转存进来，暂时以链接形式显示，原站删图可能会破图");
+            toast("部分图片未能转存至房间，已暂时以链接形式显示；若原站删除该图片，可能无法正常显示。");
           } else {
             if (ph) ph.remove();
-            toast("有图片粘贴失败");
+            toast("部分图片粘贴失败，请重试。");
           }
         }
         markDirty();
@@ -1360,9 +1360,9 @@ async function copyRich(rootNode, plainText){
 $("copyBtn").addEventListener("click", async () => {
   try{
     await copyRich(editor, editor.innerText.replace(/\n{3,}/g, "\n\n").trim());
-    toast("已复制图文");
+    toast("图文内容已复制。");
   }catch(err){
-    toast("复制失败，请重试");
+    toast("复制失败，请重试。");
   }
 });
 /* Ctrl+C inside the editor: default copy would carry blob: image URLs
@@ -1385,13 +1385,13 @@ editor.addEventListener("copy", e => {
   const holder = document.createElement("div");
   holder.appendChild(frag);
   copyRich(holder, text.trim())
-    .then(() => toast("已复制"))
-    .catch(() => toast("复制失败，请重试"));
+    .then(() => toast("内容已复制。"))
+    .catch(() => toast("复制失败，请重试。"));
 });
 
 $("clearBtn").addEventListener("click", async () => {
-  if (!editor.innerText.trim() && !editor.querySelector("img")){ toast("内容已经是空的"); return; }
-  if (!await askConfirm("确定要清空共享内容吗？同房间的人那边也会一起清空，文中的图片也会删除。", "清空内容")) return;
+  if (!editor.innerText.trim() && !editor.querySelector("img")){ toast("共享内容已为空，无需清空。"); return; }
+  if (!await askConfirm("确定要清空共享内容吗？同房间成员看到的内容将一并清空，文中图片亦将被删除。", "清空内容")) return;
   const imgIds = [...editor.querySelectorAll("img[data-img]")].map(i => i.getAttribute("data-img"));
   editor.innerHTML = "";
   markDirty();
@@ -1400,7 +1400,7 @@ $("clearBtn").addEventListener("click", async () => {
     try{ await api("/api/images/" + encodeURIComponent(id), {method:"DELETE"}); }catch(e){}
     imgUrlCache.delete(id); imgDataCache.delete(id);
   }
-  toast("内容已清空");
+  toast("共享内容已清空。");
 });
 
 /* ===== files ===== */
@@ -1409,7 +1409,7 @@ function renderFiles(files){
   currentFileCount = files.length;
   $("fileCount").textContent = files.length + " 个文件";
   const list = $("fileList");
-  if (!files.length){ list.innerHTML = '<p style="text-align:center;color:var(--ink-3);font-size:13.5px;padding:14px 0 4px">还没有文件，上传第一个吧</p>'; return; }
+  if (!files.length){ list.innerHTML = '<p style="text-align:center;color:var(--ink-3);font-size:13.5px;padding:14px 0 4px">暂无共享文件。，上传第一个吧</p>'; return; }
   list.innerHTML = files.map(f => {
     const ext = (f.name.split(".").pop() || "").slice(0,4);
     const label = f.name.includes(".") ? ext : "file";
@@ -1445,8 +1445,8 @@ function createProgressItem(file){
 }
 async function uploadFiles(fileList){
   for (const f of Array.from(fileList)){
-    if (f.size > MAX_FILE){ toast("「" + f.name + "」超过 500 MB，已跳过"); continue; }
-    if (currentFileCount >= MAX_FILES){ toast("房间最多放 10 个文件，「" + f.name + "」已跳过"); continue; }
+    if (f.size > MAX_FILE){ toast("文件「" + f.name + "」大小超出 500 MB 上限，已跳过。"); continue; }
+    if (currentFileCount >= MAX_FILES){ toast("该房间文件数量已达上限（10 个），文件「" + f.name + "」已跳过。"); continue; }
     const item = createProgressItem(f);
     try{
       await uploadBlob(f, "file", pct => {
@@ -1461,7 +1461,7 @@ async function uploadFiles(fileList){
     }catch(e){
       item.classList.add("failed");
       item.querySelector(".up-status").textContent = "上传失败：" + e.message;
-      if (e.message !== "unauthorized") toast("「" + f.name + "」上传失败：" + e.message);
+      if (e.message !== "unauthorized") toast("文件「" + f.name + "」上传失败：" + e.message);
     }
   }
 }
@@ -1474,16 +1474,16 @@ async function downloadFile(id){
   }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
 async function deleteFile(id){
-  if (!await askConfirm("确定要删除这个文件吗？同房间的人也将无法再下载。", "删除")) return;
-  try{ await api("/api/files/" + encodeURIComponent(id), {method:"DELETE"}); toast("已删除"); loadRoom(true); }
+  if (!await askConfirm("确定要删除该文件吗？删除后，同房间成员将无法再下载该文件。", "删除")) return;
+  try{ await api("/api/files/" + encodeURIComponent(id), {method:"DELETE"}); toast("文件已删除。"); loadRoom(true); }
   catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
 $("clearFilesBtn").addEventListener("click", async () => {
-  if (!currentFileCount){ toast("还没有文件"); return; }
-  if (!await askConfirm("确定要删除房间里的全部文件吗？同房间的人也将无法再下载。", "清空文件")) return;
+  if (!currentFileCount){ toast("暂无共享文件。"); return; }
+  if (!await askConfirm("确定要删除房间内的全部文件吗？删除后，同房间成员将无法再下载这些文件。", "清空文件")) return;
   try{
     await api("/api/files", {method:"DELETE"});
-    toast("已清空全部文件");
+    toast("全部文件已清空。");
     loadRoom(true);
   }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 });
