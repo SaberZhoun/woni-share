@@ -580,6 +580,7 @@ function resetRoomState(){
   updateDissolveBanner(null);
 }
 function showJoin(msg){
+  if (typeof fetchRandomCode === "function" && !randomCodeValue) fetchRandomCode();
   $("roomView").style.display = "none";
   $("roomMeta").style.display = "none";
   $("joinWrap").style.display = "flex";
@@ -660,8 +661,11 @@ function validateRandom(){
     $("randomPassword").value.toUpperCase() !== randomCodeValue &&
     $("randomPassword").value === $("randomPassword2").value);
 }
+let randomCodeLoading = false;
 async function fetchRandomCode(){
-  $("randomCode").textContent = "·····";
+  if (randomCodeLoading) return;
+  randomCodeLoading = true;
+  $("randomCode").textContent = "生成中…";
   randomCodeValue = ""; validateRandom();
   try{
     const res = await rawFetch("/api/random-code", {method:"POST"});
@@ -670,6 +674,7 @@ async function fetchRandomCode(){
     randomCodeValue = data.code;
     $("randomCode").textContent = data.code;
   }catch(err){ joinError(err.message); }
+  randomCodeLoading = false;
   validateRandom();
 }
 $("regenBtn").addEventListener("click", fetchRandomCode);

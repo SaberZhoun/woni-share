@@ -667,12 +667,25 @@ async function roomStub2(env, code) {
 // only the legacy object's own public endpoints. `source` is "v1"
 // (RoomDO, via roomStubV2) or "v2" (RoomDO2, via roomStub2).
 async function seedFromOld(env, code, newStub, source = "v1") {
-  const old = source === "v7" ? await roomStub7(env, code)
-    : source === "v6" ? await roomStub6(env, code)
-    : source === "v5" ? await roomStub5(env, code)
-    : source === "v4" ? await roomStub4(env, code)
-    : source === "v3" ? await roomStub3(env, code)
-    : source === "v2" ? await roomStub2(env, code) : await roomStubV2(env, code);
+  // Fast path: check every legacy class in parallel and copy from the
+  // newest one that actually holds the room. The old recursive chain
+  // (seed v7 from v6 from v5 ...) took tens of seconds on cold DOs.
+  const namespaces = [env.ROOMS7, env.ROOMS6, env.ROOMS5, env.ROOMS4,
+    env.ROOMS3, env.ROOMS2, env.ROOMS];
+  const stubs = namespaces.map(ns => ns.get(ns.idFromName(code)));
+  const states = await Promise.all(stubs.map(st =>
+    st.fetch("https://do/__state").then(r => r.json()).catch(() => null)));
+  let old = null;
+  for (let i = 0; i < stubs.length; i++) {
+    if (states[i] && states[i].claimed) { old = stubs[i]; break; }
+  }
+  if (!old) {
+    // Nothing in any DO: only a pre-DO KV room could still exist.
+    const [kvText, kvFiles] = await Promise.all([
+      env.SHARE.get("text:" + code), env.SHARE.get("files:" + code)]);
+    if (!kvText && !kvFiles) return;
+    old = await roomStubV2(env, code);
+  }
   const wtoken = code + "." + randomHex(24);
   await old.fetch("https://do/__join", {
     method: "POST",
@@ -913,10 +926,15 @@ export default {
           const arr = new Uint8Array(5);
           crypto.getRandomValues(arr);
           const code = [...arr].map(b => alphabet[b % alphabet.length]).join("");
-          const stub = await roomStub(env, code);
-          const st = await stub.fetch("https://do/__state")
-            .then(r => r.json()).catch(() => null);
-          if (st && !st.claimed) return json({ ok: true, code });
+          const namespaces = [env.ROOMS8, env.ROOMS7, env.ROOMS6, env.ROOMS5,
+            env.ROOMS4, env.ROOMS3, env.ROOMS2, env.ROOMS];
+          const checks = await Promise.all([
+            ...namespaces.map(ns => ns.get(ns.idFromName(code))
+              .fetch("https://do/__state").then(r => r.json()).catch(() => null)),
+            env.SHARE.get("text:" + code).then(v => v ? { claimed: true } : null),
+            env.SHARE.get("files:" + code).then(v => v ? { claimed: true } : null),
+          ]);
+          if (!checks.some(c => c && c.claimed)) return json({ ok: true, code });
         }
         return json({ error: "抱歉，房间号生成失败，请稍后重试。" }, 500);
       }
