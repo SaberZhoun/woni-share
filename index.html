@@ -1239,9 +1239,12 @@ document.querySelectorAll("[data-cmd]").forEach(b =>
           const r = document.createRange();
           r.setStartAfter(outer); r.collapse(true);
           s2.removeAllRanges(); s2.addRange(r);
-        } else if (document.queryCommandState(cmd)){
-          document.execCommand(cmd, false, null);
         }
+        /* Chrome keeps a pending typing style even after the caret
+           leaves the element; switch every inline style back off. */
+        INLINE_CMDS.forEach(c => {
+          if (document.queryCommandState(c)) document.execCommand(c, false, null);
+        });
       }
     }
   }));
