@@ -1160,6 +1160,7 @@ async function loadRoom(first){
       restoreSelectionTextOffset(offset);
     }
     lastTextUpdatedAt = remoteTs;
+    refreshEmptyState();
     updateDissolveBanner(data.dissolveAt || null);
     renderFiles(data.files || []);
     if (!first) toast("内容已刷新。");
