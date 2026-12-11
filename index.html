@@ -309,7 +309,7 @@
       <div class="random-code" id="randomCode">·····</div>
       <button class="btn btn-ghost" type="button" id="regenBtn" style="width:100%;justify-content:center">换一个房间号</button>
       <label class="field-label" for="randomPassword">设置房间密码</label>
-      <input class="field-input" id="randomPassword" type="password" autocomplete="new-password" placeholder="至少 4 位，英文、数字和符号">
+      <input class="field-input" id="randomPassword" type="password" autocomplete="new-password" placeholder="至少 4 位，英文、数字和符号，不能和房间号相同">
       <label class="field-label" for="randomPassword2">再输入一次确认</label>
       <input class="field-input" id="randomPassword2" type="password" autocomplete="new-password" placeholder="两次密码要一致">
       <button class="btn btn-primary join-btn" id="randomBtn" type="submit" disabled>创建并进入房间</button>
@@ -433,7 +433,7 @@
     </div>
     <div id="pwNewWrap">
       <label class="field-label" for="pwNew">新密码</label>
-      <input class="field-input" id="pwNew" type="password" autocomplete="new-password" placeholder="至少 4 位，英文、数字和符号">
+      <input class="field-input" id="pwNew" type="password" autocomplete="new-password" placeholder="至少 4 位，英文、数字和符号，不能和房间号相同">
       <label class="field-label" for="pwNew2">再输入一次确认</label>
       <input class="field-input" id="pwNew2" type="password" autocomplete="new-password">
     </div>
@@ -644,6 +644,10 @@ $("joinForm").addEventListener("submit", ev => {
   ev.preventDefault();
   const code = normalizeCodeInput();
   if (code.length !== 5) return;
+  /* If the room turns out not to exist, this password becomes its
+     password, and a password may not equal the room code. Existing
+     legacy rooms still accept the code as their default password, so
+     only warn here and let the server decide. */
   doJoin(code, $("joinPassword").value, "join", $("joinBtn"), "进入 / 创建房间");
 });
 
@@ -653,6 +657,7 @@ function validateRandom(){
   $("randomBtn").disabled = !(
     /^[A-Z0-9]{5}$/.test(randomCodeValue) &&
     PW_RE.test($("randomPassword").value) &&
+    $("randomPassword").value.toUpperCase() !== randomCodeValue &&
     $("randomPassword").value === $("randomPassword2").value);
 }
 async function fetchRandomCode(){
@@ -722,6 +727,8 @@ $("changePwBtn").addEventListener("click", async () => {
   });
   if (!r) return;
   if (!PW_RE.test(r.newPassword)){ toast("新密码至少 4 位，只能用英文、数字和符号"); return; }
+  const sess = getSession();
+  if (sess && r.newPassword.toUpperCase() === sess.code){ toast("密码不能和房间号相同"); return; }
   if (r.newPassword !== r.newPassword2){ toast("两次输入的新密码不一致"); return; }
   try{
     await api("/api/room/password", {method:"POST",
