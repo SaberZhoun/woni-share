@@ -902,6 +902,21 @@ export default {
         return json(data || { error: "抱歉，操作失败，请稍后重试。" }, r.status);
       }
 
+      if (path === "/api/room-exists" && request.method === "POST") {
+        const body = await request.json().catch(() => null);
+        const code = normalizeCode(body && body.code);
+        if (!code) return json({ error: "房间号为 5 位字母或数字，请完整输入。" }, 400);
+        const namespaces = [env.ROOMS8, env.ROOMS7, env.ROOMS6, env.ROOMS5,
+          env.ROOMS4, env.ROOMS3, env.ROOMS2, env.ROOMS];
+        const checks = await Promise.all([
+          ...namespaces.map(ns => ns.get(ns.idFromName(code))
+            .fetch("https://do/__state").then(r => r.json()).catch(() => null)),
+          env.SHARE.get("text:" + code).then(v => v ? { claimed: true } : null),
+          env.SHARE.get("files:" + code).then(v => v ? { claimed: true } : null),
+        ]);
+        return json({ ok: true, exists: checks.some(c => c && c.claimed) });
+      }
+
       if (path === "/api/random-code" && request.method === "POST") {
         const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
         for (let i = 0; i < 20; i++) {

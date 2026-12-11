@@ -309,8 +309,13 @@
       <input id="codeInput" type="text" placeholder="ABC12" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false">
       <label class="field-label" for="joinPassword">房间密码</label>
       <input class="field-input" id="joinPassword" type="password" autocomplete="current-password" placeholder="请输入房间密码（至少 4 位）">
-      <p class="field-note">输入已有房间号并填写正确密码即可进入；<b>若该房间号尚不存在，系统将直接创建新房间</b>，并以您填写的密码作为房间密码（密码不得与房间号相同）。</p>
-      <button class="btn btn-primary join-btn" id="joinBtn" type="submit" disabled>进入 / 创建房间</button>
+      <div id="joinConfirmWrap" style="display:none">
+        <p class="field-note" style="margin-top:10px"><b>该房间不存在，本次操作将新建房间。</b>请再次输入密码以确认，密码不得与房间号相同。</p>
+        <label class="field-label" for="joinPassword2">再次输入密码确认</label>
+        <input class="field-input" id="joinPassword2" type="password" autocomplete="new-password" placeholder="请再次输入密码">
+      </div>
+      <p class="field-note" id="joinNote">输入已有房间号并填写正确密码即可进入；若该房间号尚不存在，将提示您确认后新建房间。</p>
+      <button class="btn btn-primary join-btn" id="joinBtn" type="submit" disabled>进入房间</button>
     </form>
 
     <form id="randomForm" autocomplete="off" style="display:none">
@@ -662,14 +667,54 @@ function joinError(msg){
   if (msg){ e.textContent = msg; e.style.display = "block"; }
   else e.style.display = "none";
 }
-function normalizeCodeInput(){
-  const v = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
-  codeInput.value = v;
-  $("joinBtn").disabled = !(v.length === 5 && PW_RE.test($("joinPassword").value));
+/* Existence check drives the confirm-password field: a nonexistent
+   room is a creation, so the password must be entered twice, exactly
+   like the random-room flow. Existing rooms keep a single field. */
+let joinRoomExists = null; /* null = unknown/checking */
+let joinCheckSeq = 0;
+let joinCheckTimer = null;
+function updateJoinForm(){
+  const v = codeInput.value;
+  const pw = $("joinPassword").value;
+  const creating = joinRoomExists === false;
+  $("joinConfirmWrap").style.display = creating ? "" : "none";
+  $("joinNote").style.display = creating ? "none" : "";
+  $("joinBtn").textContent = creating ? "创建房间" : "进入房间";
+  $("joinBtn").disabled = !(
+    v.length === 5 && PW_RE.test(pw) && joinRoomExists !== null &&
+    (!creating || ($("joinPassword2").value === pw && pw.toUpperCase() !== v)));
   return v;
 }
+function normalizeCodeInput(){
+  const v = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
+  if (v !== codeInput.value) codeInput.value = v;
+  if (v.length === 5){
+    const seq = ++joinCheckSeq;
+    joinRoomExists = null;
+    clearTimeout(joinCheckTimer);
+    joinCheckTimer = setTimeout(async () => {
+      try{
+        const res = await rawFetch("/api/room-exists", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body: JSON.stringify({code: v})});
+        const data = await res.json().catch(() => null);
+        if (seq !== joinCheckSeq || codeInput.value !== v) return;
+        joinRoomExists = !!(data && data.exists);
+      }catch(e){
+        if (seq !== joinCheckSeq) return;
+        joinRoomExists = true; /* fall back to plain entry on check failure */
+      }
+      updateJoinForm();
+    }, 350);
+  } else {
+    joinCheckSeq++;
+    joinRoomExists = null;
+  }
+  return updateJoinForm();
+}
 codeInput.addEventListener("input", normalizeCodeInput);
-$("joinPassword").addEventListener("input", normalizeCodeInput);
+$("joinPassword").addEventListener("input", updateJoinForm);
+$("joinPassword2").addEventListener("input", updateJoinForm);
 
 async function doJoin(code, password, mode, btn, btnText){
   btn.disabled = true; btn.textContent = "正在进入……";
@@ -696,13 +741,16 @@ async function doJoin(code, password, mode, btn, btnText){
 }
 $("joinForm").addEventListener("submit", ev => {
   ev.preventDefault();
-  const code = normalizeCodeInput();
-  if (code.length !== 5) return;
-  /* If the room turns out not to exist, this password becomes its
-     password, and a password may not equal the room code. Existing
-     legacy rooms still accept the code as their default password, so
-     only warn here and let the server decide. */
-  doJoin(code, $("joinPassword").value, "join", $("joinBtn"), "进入 / 创建房间");
+  const code = codeInput.value;
+  if (code.length !== 5 || joinRoomExists === null) return;
+  if (joinRoomExists === false){
+    if ($("joinPassword2").value !== $("joinPassword").value){
+      joinError("两次输入的密码不一致，请重新输入。"); return;
+    }
+    doJoin(code, $("joinPassword").value, "create", $("joinBtn"), "创建房间");
+  } else {
+    doJoin(code, $("joinPassword").value, "join", $("joinBtn"), "进入房间");
+  }
 });
 
 /* random new room */
