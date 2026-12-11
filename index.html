@@ -803,7 +803,7 @@ $("dissolveOk").addEventListener("click", async () => {
     $("dissolveOverlay").classList.remove("show");
     if (data.dissolved){
       clearSession();
-      showJoin("房间已解散，房间内全部数据文件已删除。。");
+      showJoin("房间已解散，房间内全部数据已删除。");
     } else {
       updateDissolveBanner(data.dissolveAt);
       toast("定时解散已设置，解散时间为：" + fmtDateTime(data.dissolveAt));
