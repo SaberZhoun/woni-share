@@ -888,6 +888,10 @@ export default {
     }
 
     try {
+      if (path === "/api/ping" && request.method === "GET") {
+        return json({ ok: true });
+      }
+
       if (path === "/api/join" && request.method === "POST") {
         const body = await request.json().catch(() => null);
         const code = normalizeCode(body && body.code);
@@ -963,6 +967,41 @@ export default {
       if (!code) return json({ error: "您的登录状态已过期，请重新输入房间号和密码。" }, 401);
       const stub = await roomStub(env, code);
       const sess = { "X-Session": bearer };
+
+      // Single-request image upload: create + chunks + complete are
+      // done server-side so the client makes one round trip instead
+      // of three (each extra trip hurt badly on slow links).
+      if (path === "/api/images/upload" && request.method === "POST") {
+        const name = decodeURIComponent(request.headers.get("X-Name") || "image");
+        const type = request.headers.get("X-Type") || "application/octet-stream";
+        const buf = new Uint8Array(await request.arrayBuffer());
+        const createdRes = await stub.fetch("https://do/uploads", {
+          method: "POST",
+          headers: { ...sess, "Content-Type": "application/json" },
+          body: JSON.stringify({ name, type, size: buf.length, kind: "image" }),
+        });
+        const created = await createdRes.json().catch(() => null);
+        if (!createdRes.ok || !created) {
+          return json(created || { error: "抱歉，操作失败，请稍后重试。" }, createdRes.status);
+        }
+        const chunkBytes = created.chunkBytes || 8 * 1024 * 1024;
+        const total = Math.max(1, Math.ceil(buf.length / chunkBytes));
+        for (let i = 0; i < total; i++) {
+          const part = buf.subarray(i * chunkBytes, Math.min(buf.length, (i + 1) * chunkBytes));
+          const cr = await stub.fetch(
+            "https://do/uploads/" + created.fileId + "/chunk?i=" + i,
+            { method: "POST", headers: { ...sess, "Content-Type": "application/octet-stream" }, body: part });
+          if (!cr.ok) {
+            const d = await cr.json().catch(() => null);
+            return json(d || { error: "上传已中断，请重试。" }, cr.status);
+          }
+        }
+        const doneRes = await stub.fetch(
+          "https://do/uploads/" + created.fileId + "/complete",
+          { method: "POST", headers: sess });
+        const done = await doneRes.json().catch(() => null);
+        return json(done || { error: "抱歉，操作失败，请稍后重试。" }, doneRes.status);
+      }
 
       if (path === "/api/room" && request.method === "GET") {
         const r = await stub.fetch("https://do/room", { headers: sess });
