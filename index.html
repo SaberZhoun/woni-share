@@ -1223,8 +1223,26 @@ document.querySelectorAll("[data-cmd]").forEach(b =>
        text is not formatted too. */
     if (hadSelection && INLINE_CMDS.includes(cmd)){
       const s2 = getSelection();
-      if (s2.rangeCount) s2.collapseToEnd();
-      if (document.queryCommandState(cmd)) document.execCommand(cmd, false, null);
+      if (s2.rangeCount){
+        s2.collapseToEnd();
+        /* Move the caret outside the formatting element just created,
+           otherwise typing at its end (e.g. underlined last word)
+           inherits the format. */
+        let node = s2.anchorNode;
+        if (node && node.nodeType === 3) node = node.parentElement;
+        let outer = null;
+        while (node && node !== editor){
+          if (/^(B|STRONG|I|EM|U|S|STRIKE)$/.test(node.tagName)) outer = node;
+          node = node.parentElement;
+        }
+        if (outer && outer.parentNode){
+          const r = document.createRange();
+          r.setStartAfter(outer); r.collapse(true);
+          s2.removeAllRanges(); s2.addRange(r);
+        } else if (document.queryCommandState(cmd)){
+          document.execCommand(cmd, false, null);
+        }
+      }
     }
   }));
 function caretBlock(){
