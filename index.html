@@ -782,9 +782,18 @@ async function compressImage(file){
     canvas.width = Math.round(bmp.width * scale);
     canvas.height = Math.round(bmp.height * scale);
     canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise(r => canvas.toBlob(r, "image/webp", 0.88));
+    /* PNG/JPEG, not WebP: Word/Teams drop WebP when pasting copied content */
+    let blob = await new Promise(r => canvas.toBlob(r, "image/png"));
+    let ext = ".png", type = "image/png";
+    if (!blob || blob.size > 2.5 * 1024 * 1024){
+      const ctx = canvas.getContext("2d");
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.92));
+      ext = ".jpg"; type = "image/jpeg";
+    }
     if (!blob || blob.size >= file.size) return file;
-    return new File([blob], (file.name || "image").replace(/\.[^.]+$/, "") + ".webp", {type:"image/webp"});
+    return new File([blob], (file.name || "image").replace(/\.[^.]+$/, "") + ext, {type});
   }catch(e){ return file; }
 }
 async function uploadBlob(file, kind, onProgress){
@@ -847,19 +856,83 @@ $("imgInput").addEventListener("change", e => {
 });
 editor.addEventListener("paste", e => {
   const items = [...(e.clipboardData ? e.clipboardData.items : [])];
-  const imgs = items.filter(i => i.type.startsWith("image/"));
-  if (imgs.length){
-    e.preventDefault();
-    imgs.forEach(i => insertImageFile(i.getAsFile()));
-    return;
-  }
+  const imgFiles = items.filter(i => i.type.startsWith("image/"))
+    .map(i => i.getAsFile()).filter(Boolean);
   const html = e.clipboardData ? e.clipboardData.getData("text/html") : "";
   if (html){
+    /* Mixed paste: keep text AND images. Inline/data/http images in the
+       HTML are re-uploaded as room images so they really live here
+       (not hotlinks), preserving their position in the text. */
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const pending = [];
+    doc.body.querySelectorAll("img").forEach(img => {
+      const src = img.getAttribute("src") || "";
+      if (/^(data:image\/|https?:\/\/|blob:)/i.test(src) && !img.getAttribute("data-img")){
+        const n = pending.length;
+        pending.push({src, alt: img.getAttribute("alt") || "图片"});
+        const ph = doc.createElement("span");
+        ph.className = "img-uploading";
+        ph.setAttribute("data-paste-img", String(n));
+        ph.innerHTML = '<span class="spin"></span><span class="up-label">图片上传中…</span>';
+        img.replaceWith(ph);
+      }
+    });
+    if (pending.length || imgFiles.length){
+      e.preventDefault();
+      const holder = document.createElement("div");
+      holder.appendChild(cleanNode(doc.body));
+      /* cleanNode drops unknown attrs; re-mark placeholders by order */
+      const clean = holder.innerHTML;
+      document.execCommand("insertHTML", false, clean);
+      /* placeholders lost their class through cleanNode only if span kept;
+         find spans containing the uploading label text */
+      const phs = [...editor.querySelectorAll("span")].filter(sp =>
+        sp.textContent.includes("图片上传中") && !sp.querySelector("span"));
+      phs.forEach(sp => { if (sp.parentElement) sp.parentElement.classList.add("img-uploading"); });
+      pending.forEach(async (p, i) => {
+        const ph = phs[i];
+        try{
+          const res = await fetch(p.src);
+          if (!res.ok) throw new Error("fetch failed");
+          const blob = await res.blob();
+          if (!blob.type.startsWith("image/")) throw new Error("not image");
+          const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
+          const file = new File([blob], "pasted." + ext, {type: blob.type});
+          const compressed = await compressImage(file);
+          const record = await uploadBlob(compressed, "image");
+          const img = document.createElement("img");
+          img.setAttribute("data-img", record.id);
+          img.alt = p.alt;
+          img.src = URL.createObjectURL(compressed);
+          imgUrlCache.set(record.id, img.src);
+          if (ph && ph.isConnected) ph.replaceWith(img); else editor.appendChild(img);
+        }catch(err){
+          if (/^https?:\/\//i.test(p.src) && ph && ph.isConnected){
+            const img = document.createElement("img");
+            img.src = p.src; img.alt = p.alt;
+            ph.replaceWith(img);
+            toast("有图片没能转存进来，暂时以链接形式显示，原站删图可能会破图");
+          } else {
+            if (ph) ph.remove();
+            toast("有图片粘贴失败");
+          }
+        }
+        markDirty();
+      });
+      imgFiles.forEach(f => insertImageFile(f));
+      resolveImages(editor);
+      markDirty();
+      return;
+    }
     e.preventDefault();
-    const clean = sanitizeHtml(html);
-    document.execCommand("insertHTML", false, clean);
+    document.execCommand("insertHTML", false, sanitizeHtml(html));
     resolveImages(editor);
     markDirty();
+    return;
+  }
+  if (imgFiles.length){
+    e.preventDefault();
+    imgFiles.forEach(f => insertImageFile(f));
   }
   /* plain text paste: browser default */
 });
@@ -873,30 +946,76 @@ editor.addEventListener("click", e => {
   if (e.target.tagName === "IMG") e.target.classList.add("selected");
 });
 
-/* ===== copy rich text: html (images embedded) + plain fallback ===== */
+/* ===== copy rich text =====
+   Word/Teams ignore data-URI (and WebP) images in pasted HTML, so copied
+   HTML points at a real https grant link per image (24h), like copying
+   from a web page. A lone image also goes in as an image/png bitmap,
+   which pastes anywhere. */
+async function imagePngBlob(id){
+  const blob = await fetchImageBlob(id);
+  if (blob.type === "image/png") return blob;
+  const bmp = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = bmp.width; canvas.height = bmp.height;
+  canvas.getContext("2d").drawImage(bmp, 0, 0);
+  return await new Promise(r => canvas.toBlob(r, "image/png"));
+}
+async function copyRich(rootNode, plainText){
+  const holder = document.createElement("div");
+  holder.appendChild(cleanNode(rootNode));
+  const imgs = [...holder.querySelectorAll("img[data-img]")];
+  await Promise.all(imgs.map(async img => {
+    const id = img.getAttribute("data-img");
+    img.removeAttribute("data-img");
+    try{
+      const data = await api("/api/images/" + encodeURIComponent(id) + "/grant", {method:"POST"});
+      img.src = API_BASE + data.url;
+    }catch(e){
+      try{ img.src = await imageDataUrl(id); }catch(e2){ img.remove(); }
+    }
+  }));
+  const items = {
+    "text/html": new Blob([holder.innerHTML], {type:"text/html"}),
+    "text/plain": new Blob([plainText], {type:"text/plain"}),
+  };
+  if (imgs.length === 1 && !plainText.trim()){
+    const id = rootNode.querySelector("img[data-img]")?.getAttribute("data-img");
+    if (id){ try{ items["image/png"] = await imagePngBlob(id); }catch(e){} }
+  }
+  await navigator.clipboard.write([new ClipboardItem(items)]);
+}
 $("copyBtn").addEventListener("click", async () => {
   try{
-    const holder = document.createElement("div");
-    holder.appendChild(cleanNode(editor));
-    await Promise.all([...holder.querySelectorAll("img[data-img]")].map(async img => {
-      try{ img.src = await imageDataUrl(img.getAttribute("data-img")); }catch(e){}
-      img.removeAttribute("data-img");
-    }));
-    const html = holder.innerHTML;
-    const text = editor.innerText.replace(/\n{3,}/g, "\n\n").trim();
-    await navigator.clipboard.write([new ClipboardItem({
-      "text/html": new Blob([html], {type:"text/html"}),
-      "text/plain": new Blob([text], {type:"text/plain"}),
-    })]);
+    await copyRich(editor, editor.innerText.replace(/\n{3,}/g, "\n\n").trim());
     toast("已复制图文");
   }catch(err){
-    const range = document.createRange();
-    range.selectNodeContents(editor);
-    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
-    document.execCommand("copy");
-    toast("已复制图文（兼容方式）");
+    toast("复制失败，请重试");
   }
 });
+/* Ctrl+C inside the editor: default copy would carry blob: image URLs
+   that paste as blank elsewhere, so rebuild the clipboard ourselves. */
+editor.addEventListener("copy", e => {
+  const sel = getSelection();
+  const selectedImg = editor.querySelector("img.selected");
+  let frag = null, text = "";
+  if (sel && !sel.isCollapsed && sel.rangeCount){
+    const range = sel.getRangeAt(0);
+    if (!editor.contains(range.commonAncestorContainer)) return;
+    frag = range.cloneContents();
+    text = sel.toString();
+    if (!frag.querySelector("img[data-img]")) return; /* plain text copy: default */
+  } else if (selectedImg && selectedImg.getAttribute("data-img")){
+    frag = document.createDocumentFragment();
+    frag.appendChild(selectedImg.cloneNode());
+  } else return;
+  e.preventDefault();
+  const holder = document.createElement("div");
+  holder.appendChild(frag);
+  copyRich(holder, text.trim())
+    .then(() => toast("已复制"))
+    .catch(() => toast("复制失败，请重试"));
+});
+
 $("clearBtn").addEventListener("click", async () => {
   if (!editor.innerText.trim() && !editor.querySelector("img")){ toast("内容已经是空的"); return; }
   if (!await askConfirm("确定要清空共享内容吗？同房间的人那边也会一起清空，文中的图片也会删除。", "清空内容")) return;
