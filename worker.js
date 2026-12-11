@@ -40,7 +40,7 @@ const IMG_GRANT_TTL_MS = 24 * 3600 * 1000; // copy-to-Word/Teams image links
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type,Authorization",
+  "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Name,X-Type",
   "Access-Control-Max-Age": "86400",
 };
 
