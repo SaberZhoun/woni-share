@@ -971,7 +971,7 @@ function cleanNode(node){
   const frag = document.createDocumentFragment();
   node.childNodes.forEach(child => {
     if (child.nodeType === Node.TEXT_NODE){
-      frag.appendChild(document.createTextNode(child.textContent));
+      frag.appendChild(document.createTextNode(child.textContent.replace(/\u200B/g, "")));
       return;
     }
     if (child.nodeType !== Node.ELEMENT_NODE) return;
@@ -1236,12 +1236,15 @@ document.querySelectorAll("[data-cmd]").forEach(b =>
           node = node.parentElement;
         }
         if (outer && outer.parentNode){
+          /* A zero-width anchor outside the formatting element: typing
+             lands in this plain text node instead of inheriting the
+             format. Stripped again on serialize/copy. */
+          const anchor = document.createTextNode("\u200B");
+          outer.after(anchor);
           const r = document.createRange();
-          r.setStartAfter(outer); r.collapse(true);
+          r.setStart(anchor, 1); r.collapse(true);
           s2.removeAllRanges(); s2.addRange(r);
         }
-        /* Chrome keeps a pending typing style even after the caret
-           leaves the element; switch every inline style back off. */
         INLINE_CMDS.forEach(c => {
           if (document.queryCommandState(c)) document.execCommand(c, false, null);
         });
