@@ -650,6 +650,7 @@ function showRoom(){
   $("roomName").textContent = s.code;
   $("sessionPill").textContent = "免登录至 " + fmtTime(s.expiresAt);
   applyFilesEntryPreference();
+  refreshEmptyState();
   startPoll();
 }
 
@@ -873,7 +874,18 @@ document.querySelectorAll('input[name="dissolveWhen"]').forEach(r =>
     $("dissolveAfterWrap").style.display = at ? "none" : "flex";
     $("dissolveAtWrap").style.display = at ? "" : "none";
   }));
+let dissolveBusy = false;
+function setDissolveBusy(busy, label){
+  dissolveBusy = busy;
+  $("dissolveOk").disabled = busy;
+  $("dissolveCancel").disabled = busy;
+  $("dissolvePassword").disabled = busy;
+  document.querySelectorAll('#dissolveOverlay input, #dissolveOverlay select')
+    .forEach(el => { el.disabled = busy; });
+  if (label) $("dissolveOk").textContent = label;
+}
 $("dissolveOk").addEventListener("click", async () => {
+  if (dissolveBusy) return;
   const password = $("dissolvePassword").value;
   if (!password){ dissolveShowError("请输入房间密码以确认操作。"); return; }
   const mode = document.querySelector('input[name="dissolveMode"]:checked').value;
@@ -897,6 +909,7 @@ $("dissolveOk").addEventListener("click", async () => {
     if (!await askConfirm("确定要立即解散该房间吗？房间内的文字、图片和全部文件将被删除，且无法恢复。", "立即解散")) return;
   }
   stopPoll();
+  setDissolveBusy(true, at ? "正在设置…" : "正在解散…");
   try{
     const data = await api("/api/room/dissolve", {method:"POST", body:{password, at}});
     $("dissolveOverlay").classList.remove("show");
@@ -910,6 +923,8 @@ $("dissolveOk").addEventListener("click", async () => {
   }catch(err){
     startPoll();
     if (err.message !== "unauthorized") dissolveShowError(err.message);
+  } finally {
+    setDissolveBusy(false, at ? "确认定时解散" : "确认解散");
   }
 });
 $("cancelDissolveBtn").addEventListener("click", async () => {
@@ -1343,13 +1358,42 @@ editor.addEventListener("keydown", e => {
 
 /* Toolbar buttons highlight when the current selection/caret carries
    that format (bold, italic, lists, heading, quote, ...). */
+const FORMAT_TAGS = {bold:["B","STRONG"], italic:["I","EM"],
+  underline:["U"], strikeThrough:["S","STRIKE"]};
+function selectionHasFormat(cmd){
+  const sel = getSelection();
+  if (!sel.rangeCount) return false;
+  const tags = FORMAT_TAGS[cmd] || [];
+  const range = sel.getRangeAt(0);
+  if (sel.isCollapsed){
+    try{ return document.queryCommandState(cmd); }catch(e){ return false; }
+  }
+  /* Every non-empty text node in the selection must carry the format
+     (zero-width anchors from selection formatting are ignored). */
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  let seen = false, node;
+  while ((node = walker.nextNode())){
+    if (!range.intersectsNode(node)) continue;
+    if (!node.textContent.replace(/\u200B/g, "").trim()) continue;
+    seen = true;
+    let el = node.parentElement, found = false;
+    while (el && el !== editor){
+      if (tags.includes(el.tagName)){ found = true; break; }
+      el = el.parentElement;
+    }
+    if (!found) return false;
+  }
+  return seen;
+}
 function updateToolbarState(){
   const sel = getSelection();
   const inEditor = sel.rangeCount && editor.contains(sel.anchorNode);
   document.querySelectorAll("[data-cmd]").forEach(b => {
     const cmd = b.dataset.cmd;
     let on = false;
-    if (inEditor && [...INLINE_CMDS, "insertUnorderedList", "insertOrderedList"].includes(cmd)){
+    if (inEditor && INLINE_CMDS.includes(cmd)){
+      on = selectionHasFormat(cmd);
+    } else if (inEditor && ["insertUnorderedList","insertOrderedList"].includes(cmd)){
       try{ on = document.queryCommandState(cmd); }catch(e){}
     }
     b.classList.toggle("active", !!on);

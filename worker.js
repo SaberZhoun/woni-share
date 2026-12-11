@@ -818,48 +818,26 @@ async function roomStub(env, code) {
 // Dissolve must also erase legacy copies, or bridging would resurrect
 // the room from RoomDO/RoomDO2/KV on next contact.
 async function wipeLegacy(env, code) {
-  try {
-    await env.ROOMS.get(env.ROOMS.idFromName(code))
-      .fetch("https://do/__wipe", { method: "POST" });
-  } catch (e) {}
-  try {
-    await env.ROOMS2.get(env.ROOMS2.idFromName(code))
-      .fetch("https://do/__wipe", { method: "POST" });
-  } catch (e) {}
-  try {
-    await env.ROOMS3.get(env.ROOMS3.idFromName(code))
-      .fetch("https://do/__wipe", { method: "POST" });
-  } catch (e) {}
-  try {
-    await env.ROOMS4.get(env.ROOMS4.idFromName(code))
-      .fetch("https://do/__wipe", { method: "POST" });
-  } catch (e) {}
-  try {
-    await env.ROOMS5.get(env.ROOMS5.idFromName(code))
-      .fetch("https://do/__wipe", { method: "POST" });
-  } catch (e) {}
-  try {
-    await env.ROOMS6.get(env.ROOMS6.idFromName(code))
-      .fetch("https://do/__wipe", { method: "POST" });
-  } catch (e) {}
-  try {
-    await env.ROOMS7.get(env.ROOMS7.idFromName(code))
-      .fetch("https://do/__wipe", { method: "POST" });
-  } catch (e) {}
-  try {
+  /* All legacy copies wiped in parallel: sequential cold-DO wipes
+     made dissolve take 4-5 seconds. */
+  const namespaces = [env.ROOMS, env.ROOMS2, env.ROOMS3, env.ROOMS4,
+    env.ROOMS5, env.ROOMS6, env.ROOMS7];
+  const jobs = namespaces.map(ns =>
+    ns.get(ns.idFromName(code)).fetch("https://do/__wipe", { method: "POST" })
+      .catch(() => null));
+  jobs.push((async () => {
     const list = await env.SHARE.list({ prefix: "file:" + code + ":" });
-    for (const k of list.keys) await env.SHARE.delete(k.name);
-    await env.SHARE.delete("code:" + code + ":text");
-    await env.SHARE.delete("code:" + code + ":files");
-    await env.SHARE.put("migrated:" + code, "1");
-    await env.SHARE.put("seeded2:" + code, "1");
-    await env.SHARE.put("seeded3:" + code, "1");
-    await env.SHARE.put("seeded4:" + code, "1");
-    await env.SHARE.put("seeded5:" + code, "1");
-    await env.SHARE.put("seeded6:" + code, "1");
-    await env.SHARE.put("seeded7:" + code, "1");
-    await env.SHARE.put("seeded8:" + code, "1");
-  } catch (e) {}
+    await Promise.all([
+      ...list.keys.map(k => env.SHARE.delete(k.name)),
+      env.SHARE.delete("code:" + code + ":text"),
+      env.SHARE.delete("code:" + code + ":files"),
+      env.SHARE.delete("text:" + code),
+      env.SHARE.delete("files:" + code),
+      env.SHARE.put("migrated:" + code, "1"),
+      ...[2,3,4,5,6,7,8].map(n => env.SHARE.put("seeded" + n + ":" + code, "1")),
+    ]);
+  })().catch(() => null));
+  await Promise.all(jobs);
 }
 
 async function kvFileResponse(env, code, kvId) {
