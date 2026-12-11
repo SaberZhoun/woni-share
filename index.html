@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>wo 与 ni 的共享空间</title>
-<meta name="description" content="输入一个 5 位令牌，与持有同一令牌的人共享文字、图片和文件。">
+<meta name="description" content="输入房间号和密码，与持有同一房间号和密码的人共享文字、图片和文件。">
 <style>
   :root{
     --mist:#E8EBE7;
@@ -260,6 +260,7 @@
   .inline-fields{display:flex;gap:8px;align-items:center;margin-top:10px}
   .inline-fields .field-input{width:auto;flex:1}
   .inline-fields select{padding:12px 10px;border:1.5px solid #C4CCC4;border-radius:12px;background:var(--sheet);font-size:15px;color:var(--ink)}
+  #confirmOverlay{z-index:90}
 </style>
 </head>
 <body>
@@ -268,7 +269,7 @@
   <div class="topbar-in">
     <div class="brand">
       <h1>wo 与 ni 的共享空间</h1>
-      <p>一个令牌，两个人，一间房</p>
+      <p>一个房间号，一把密码，一间房</p>
     </div>
     <div class="spacer"></div>
     <div class="room-meta" id="roomMeta" style="display:none">
@@ -315,7 +316,7 @@
     </form>
     <p class="join-note">进入后 7 天内免登录，同一台设备打开直接进房。<br>房间号加密码就是钥匙，只告诉你想分享的人。</p>
   </section>
-  <footer>woni.hidns.cc · 内容只属于持有同一令牌的人<br>请勿存放重要或敏感文件</footer>
+  <footer>woni.hidns.cc · 内容只属于持有同一房间号和密码的人<br>请勿存放重要或敏感文件</footer>
 </main>
 
 <main class="wrap" id="roomView" style="display:none">
@@ -411,7 +412,7 @@
   </section>
 
 
-  <footer>woni.hidns.cc · 内容只属于持有同一令牌的人<br>请勿存放重要或敏感文件</footer>
+  <footer>woni.hidns.cc · 内容只属于持有同一房间号和密码的人<br>请勿存放重要或敏感文件</footer>
 </main>
 <div class="modal-overlay" id="confirmOverlay">
   <div class="modal">
@@ -572,6 +573,12 @@ async function authedFetch(path, opts = {}){
 }
 
 /* ===== views ===== */
+function resetRoomState(){
+  const ed = $("editor");
+  if (ed) ed.innerHTML = "";
+  lastSyncedHtml = ""; lastTextUpdatedAt = 0; textDirty = false;
+  updateDissolveBanner(null);
+}
 function showJoin(msg){
   $("roomView").style.display = "none";
   $("roomMeta").style.display = "none";
@@ -579,6 +586,7 @@ function showJoin(msg){
   const e = $("joinError");
   if (msg){ e.textContent = msg; e.style.display = "block"; } else { e.style.display = "none"; }
   stopPoll();
+  resetRoomState();
   normalizeCodeInput();
 }
 function showRoom(){
@@ -782,6 +790,7 @@ $("dissolveOk").addEventListener("click", async () => {
   } else {
     if (!await askConfirm("确定要立即解散这个房间吗？文字、图片和全部文件都会被删除，无法恢复。", "立即解散")) return;
   }
+  stopPoll();
   try{
     const data = await api("/api/room/dissolve", {method:"POST", body:{password, at}});
     $("dissolveOverlay").classList.remove("show");
@@ -792,7 +801,10 @@ $("dissolveOk").addEventListener("click", async () => {
       updateDissolveBanner(data.dissolveAt);
       toast("已设置定时解散：" + fmtDateTime(data.dissolveAt));
     }
-  }catch(err){ if (err.message !== "unauthorized") toast(err.message); }
+  }catch(err){
+    startPoll();
+    if (err.message !== "unauthorized") toast(err.message);
+  }
 });
 $("cancelDissolveBtn").addEventListener("click", async () => {
   const r = await openPwModal({
@@ -1025,7 +1037,7 @@ async function loadRoom(first){
     const data = await api("/api/room");
     const remoteHtml = data.html ? sanitizeHtml(data.html) : plainTextToHtml(data.text || "");
     const remoteTs = data.textUpdatedAt || 0;
-    if (!textDirty && remoteTs !== lastTextUpdatedAt && remoteHtml !== lastSyncedHtml){
+    if (!textDirty && remoteHtml !== lastSyncedHtml){
       const offset = document.activeElement === editor ? selectionTextOffset() : null;
       editor.innerHTML = remoteHtml;
       normalizeImages();
@@ -1455,7 +1467,7 @@ async function downloadFile(id){
   }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
 async function deleteFile(id){
-  if (!await askConfirm("确定要删除这个文件吗？持有同一令牌的人也将无法再下载。", "删除")) return;
+  if (!await askConfirm("确定要删除这个文件吗？同房间的人也将无法再下载。", "删除")) return;
   try{ await api("/api/files/" + encodeURIComponent(id), {method:"DELETE"}); toast("已删除"); loadRoom(true); }
   catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
