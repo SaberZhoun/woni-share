@@ -1623,6 +1623,8 @@ $("clearBtn").addEventListener("click", async () => {
   if (!await askConfirm("确定要清空共享内容吗？同房间成员看到的内容将一并清空，文中图片亦将被删除。", "清空内容")) return;
   const imgIds = [...editor.querySelectorAll("img[data-img]")].map(i => i.getAttribute("data-img"));
   editor.innerHTML = "";
+  editor.focus();
+  normalizeEmptyEditor();
   markDirty();
   await saveContent();
   for (const id of imgIds){
