@@ -4,276 +4,386 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>wo 与 ni 的共享空间</title>
-<meta name="description" content="输入一个 5 位令牌，与持有同一令牌的人共享文本和文件。">
+<meta name="description" content="输入一个 5 位令牌，与持有同一令牌的人共享文字、图片和文件。">
 <style>
   :root{
-    --paper:#F4F4F1;
-    --surface:#FFFFFF;
-    --ink:#20241F;
-    --ink-2:#59645C;
-    --line:#DFE2DC;
-    --line-strong:#C9CDC4;
-    --seal:#AE3A26;
-    --seal-deep:#93301F;
-    --seal-tint:#F9E9E4;
-    --pine:#2F6B57;
-    --pine-tint:#E7F0EC;
+    --mist:#E8EBE7;
+    --sheet:#FFFFFF;
+    --ink:#17211D;
+    --ink-2:#55645C;
+    --ink-3:#55655B;
+    --line:#D9DED8;
+    --line-soft:#E7EAE5;
+    --pine:#1E5B4A;
+    --pine-deep:#14402F;
+    --pine-tint:#EAF2EE;
+    --brass:#A9823C;
+    --brass-soft:#E9DCC0;
     --danger:#B3261E;
-    --radius:12px;
+    --radius:16px;
+    --shadow:0 1px 2px rgba(23,33,29,.05),0 12px 32px -12px rgba(23,33,29,.14);
     --font:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
     --serif:"Noto Serif SC","Songti SC","STSong","SimSun",serif;
     --mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
   }
   *{margin:0;padding:0;box-sizing:border-box}
   html{-webkit-text-size-adjust:100%}
-  body{
-    font-family:var(--font);
-    color:var(--ink);
-    background:var(--paper);
-    min-height:100vh;
-    min-height:100dvh;
-  }
-  ::selection{background:#F0CFC4}
-  .wrap{max-width:1060px;margin:0 auto;padding:30px 22px 48px}
+  body{font-family:var(--font);color:var(--ink);background:var(--mist);min-height:100dvh}
+  ::selection{background:#CFE3D8}
+  button{font-family:inherit;cursor:pointer}
+  button:focus-visible,[tabindex]:focus-visible{outline:2.5px solid rgba(30,91,74,.55);outline-offset:2px}
 
-  /* ---------- brand ---------- */
-  .brand{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
-  .brand .name{font-family:var(--serif);font-size:25px;font-weight:700;letter-spacing:.02em}
-  .brand .sub{color:var(--ink-2);font-size:13px}
-  .rule{height:1px;background:var(--line-strong);margin:16px 0 26px}
+  /* ---------- top band ---------- */
+  .topbar{background:linear-gradient(160deg,#1B2E27 0%,#122019 70%);color:#F2F4F1}
+  .topbar-in{max-width:920px;margin:0 auto;padding:34px 24px 30px;display:flex;align-items:flex-end;gap:20px;flex-wrap:wrap}
+  .brand h1{font-family:var(--serif);font-size:30px;font-weight:700;letter-spacing:.04em;line-height:1.25}
+  .brand p{margin-top:7px;font-size:13.5px;color:#B9C6BE;letter-spacing:.06em}
+  .topbar .spacer{flex:1}
+  .room-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .token-chip{
+    font-family:var(--mono);font-size:16px;font-weight:700;letter-spacing:4px;
+    color:var(--brass-soft);border:1.5px solid rgba(169,130,60,.75);border-radius:9px;
+    padding:7px 12px 7px 16px;background:rgba(169,130,60,.08);
+  }
+  .session{font-size:12.5px;color:#9FB2A6}
+  .btn-dark{
+    appearance:none;border:1px solid rgba(242,244,241,.32);background:transparent;color:#F2F4F1;
+    font-size:13px;font-weight:600;border-radius:999px;padding:8px 16px;min-height:38px;
+    display:inline-flex;align-items:center;gap:7px;transition:background .15s,border-color .15s;
+  }
+  .btn-dark:hover{background:rgba(242,244,241,.1);border-color:rgba(242,244,241,.55)}
+  .btn-dark svg{width:14px;height:14px;stroke:#C9D6CC}
 
-  /* ---------- seal (signature) ---------- */
-  .seal{
-    display:inline-flex;align-items:center;justify-content:center;
-    min-width:86px;height:40px;padding:0 12px;flex:none;
-    border:2px solid var(--seal);border-radius:7px;color:var(--seal);
-    font-family:var(--mono);font-size:17px;font-weight:700;letter-spacing:3px;
-    transform:rotate(-2.5deg);background:rgba(174,58,38,.04);
-    box-shadow:inset 0 0 0 1.5px var(--surface), inset 0 0 0 3px rgba(174,58,38,.55);
-  }
-  .seal.empty{color:#B9BDB4;border-color:#C9CDC4;background:transparent;
-    box-shadow:inset 0 0 0 1.5px var(--surface), inset 0 0 0 3px #DFE2DC}
-  @keyframes stamp{0%{transform:rotate(-2.5deg) scale(1.35);opacity:0}60%{transform:rotate(-2.5deg) scale(.96);opacity:1}100%{transform:rotate(-2.5deg) scale(1)}}
-  .seal.stamp{animation:stamp .38s cubic-bezier(.2,.9,.3,1.2)}
-  @media (prefers-reduced-motion: reduce){.seal.stamp{animation:none}}
-
-  /* ---------- cards ---------- */
-  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
-
-  /* ---------- buttons ---------- */
-  .btn{
-    appearance:none;border:none;cursor:pointer;font-family:inherit;font-weight:600;
-    border-radius:10px;transition:background .15s,border-color .15s,transform .06s;
-  }
-  .btn:active{transform:scale(.985)}
-  .btn:focus-visible,.icon-btn:focus-visible{outline:2.5px solid rgba(174,58,38,.55);outline-offset:2px}
-  .btn-primary{
-    width:100%;padding:13px;font-size:15.5px;color:#fff;background:var(--seal);min-height:46px;
-  }
-  .btn-primary:hover{background:var(--seal-deep)}
-  .btn-primary:disabled{background:#D8DAD3;color:#8A918A;cursor:not-allowed}
-  .btn-ghost{
-    padding:9px 18px;font-size:13.5px;background:var(--surface);color:var(--ink);
-    border:1px solid var(--line-strong);border-radius:999px;min-height:42px;
-    display:inline-flex;align-items:center;gap:7px;
-  }
-  .btn-ghost:hover{border-color:var(--ink-2);background:var(--paper)}
-  .btn-ghost svg{width:15px;height:15px;stroke:var(--ink-2)}
-  .btn-small{
-    padding:7px 15px;font-size:13px;min-height:38px;background:var(--surface);color:var(--ink);
-    border:1px solid var(--line-strong);border-radius:999px;
-    display:inline-flex;align-items:center;gap:6px;
-  }
-  .btn-small:hover{border-color:var(--ink-2);background:var(--paper)}
-  .btn-small svg{width:14px;height:14px;stroke:var(--ink-2)}
-  .btn-small.danger-txt{color:var(--danger)}
-
-  /* ---------- join ---------- */
-  #joinView{max-width:440px;margin:12px auto 0;padding:28px 28px 26px}
-  .join-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-  #joinView h2{font-family:var(--serif);font-size:21px;font-weight:700;margin-bottom:8px}
-  #joinView p.hint{color:var(--ink-2);font-size:13.5px;line-height:1.75;margin-bottom:20px}
-  .field{margin-bottom:0}
-  #codeInput{
-    width:100%;padding:14px 6px;font-size:30px;font-weight:700;text-align:center;
-    font-family:var(--mono);letter-spacing:12px;text-transform:uppercase;color:var(--ink);
-    background:var(--surface);border:1.5px solid var(--line-strong);border-radius:10px;outline:none;
-    caret-color:var(--seal);transition:border-color .15s, box-shadow .15s;
-  }
-  #codeInput:focus{border-color:var(--seal);box-shadow:0 0 0 3.5px rgba(174,58,38,.22)}
-  #codeInput::placeholder{color:#C4C8BF}
-  #joinBtn{margin-top:14px}
-  .join-note{margin-top:15px;font-size:12.5px;color:var(--ink-2);line-height:1.7;text-align:center}
-  .error{
-    display:none;margin-bottom:16px;padding:11px 14px;border-radius:10px;font-size:13.5px;
-    background:var(--seal-tint);color:var(--danger);border:1px solid rgba(179,38,30,.3);
+  .wrap{max-width:920px;margin:0 auto;padding:22px 24px 56px;display:flex;flex-direction:column;gap:16px}
+  @media (max-width:640px){
+    .topbar-in{padding:26px 18px 24px}
+    .brand h1{font-size:25px}
+    .wrap{padding:16px 14px 48px}
   }
 
-  /* ---------- room ---------- */
-  #roomView{display:none}
-  .room-head{
-    display:flex;align-items:center;gap:14px;flex-wrap:wrap;
-    padding:14px 18px;margin-bottom:16px;
-  }
-  .room-head .who{font-size:13.5px;color:var(--ink-2)}
-  .room-head .spacer{flex:1}
-  .grid{display:grid;grid-template-columns:1fr;gap:16px}
-  @media (min-width:920px){
-    .grid{grid-template-columns:1.15fr .85fr;align-items:start}
-  }
-  .panel{padding:20px}
-  .panel-head{display:flex;align-items:center;gap:9px;margin-bottom:13px;flex-wrap:wrap}
-  .panel-head h3{font-size:15px;font-weight:700}
-  .panel-head .spacer{flex:1}
-  .save-state{font-size:12.5px;color:var(--ink-2);min-width:52px;text-align:right;font-weight:600}
-  .save-state.ok{color:var(--pine)}
-  .pill{font-size:12px;color:var(--ink-2)}
-  #sharedText{
-    width:100%;min-height:308px;resize:vertical;padding:15px;font-size:15px;line-height:1.8;
-    font-family:var(--font);color:var(--ink);caret-color:var(--seal);
-    background:var(--surface);border:1.5px solid var(--line);border-radius:10px;outline:none;
-    transition:border-color .15s, box-shadow .15s;
-  }
-  #sharedText:focus{border-color:var(--seal);box-shadow:0 0 0 3.5px rgba(174,58,38,.18)}
-  @media (max-width:919px){ #sharedText{min-height:230px} }
-  .text-meta{margin-top:9px;font-size:12px;color:var(--ink-2)}
+  .panel{background:var(--sheet);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
 
-  /* files */
-  .drop{
-    border:1.5px dashed var(--line-strong);border-radius:10px;padding:18px 14px;text-align:center;
-    color:var(--ink-2);font-size:13.5px;line-height:1.7;cursor:pointer;background:#FBFBF9;
-    transition:background .15s,border-color .15s;
+  /* ---------- files (collapsible, above editor) ---------- */
+  .files-head{
+    width:100%;appearance:none;border:none;background:none;text-align:left;
+    display:flex;align-items:center;gap:13px;padding:17px 20px;border-radius:var(--radius);
+    transition:background .15s;
   }
-  .drop:hover,.drop.over{background:var(--seal-tint);border-color:var(--seal)}
-  .drop b{color:var(--seal);font-weight:600}
-  .file-list{margin-top:6px;display:flex;flex-direction:column}
-  .file-item{
-    display:flex;align-items:center;gap:12px;padding:12px 2px;
-    border-bottom:1px solid var(--line);
+  .files-head:hover{background:#F6F8F6}
+  .files-icon{
+    flex:none;width:40px;height:40px;border-radius:11px;background:var(--pine-tint);
+    display:flex;align-items:center;justify-content:center;
   }
-  .file-item:last-child{border-bottom:none}
+  .files-icon svg{width:20px;height:20px;stroke:var(--pine)}
+  .files-title{font-size:15.5px;font-weight:700;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .count-badge{
+    font-size:12px;font-weight:700;color:var(--pine-deep);background:var(--pine-tint);
+    border:1px solid #CFE0D6;border-radius:999px;padding:2px 10px;font-variant-numeric:tabular-nums;
+  }
+  .files-hint{display:block;margin-top:3px;font-size:12.5px;color:var(--ink-2);font-weight:400}
+  .files-head .spacer{flex:1}
+  .expand-label{font-size:13px;font-weight:600;color:var(--pine);white-space:nowrap}
+  .chev{flex:none;width:18px;height:18px;stroke:var(--pine);transition:transform .28s cubic-bezier(.2,.8,.25,1)}
+  .files.open .chev{transform:rotate(180deg)}
+  .files-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .32s cubic-bezier(.2,.8,.25,1)}
+  .files.open .files-body{grid-template-rows:1fr}
+  .files-body-in{overflow:hidden;min-height:0}
+  .files-content{border-top:1px solid var(--line-soft);padding:6px 20px 18px}
+
+  .file-item{display:flex;align-items:center;gap:13px;padding:13px 2px;border-bottom:1px solid var(--line-soft)}
+  .file-item:last-of-type{border-bottom:none}
   .file-chip{
-    flex:none;width:38px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;
-    font-size:10px;font-weight:700;letter-spacing:.4px;color:var(--ink-2);background:var(--paper);
-    border:1px solid var(--line);
-    text-transform:uppercase;padding:2px;text-align:center;line-height:1.15;word-break:break-all;overflow:hidden;
+    flex:none;width:40px;height:40px;border-radius:10px;background:#F3F5F2;border:1px solid var(--line-soft);
+    display:flex;align-items:center;justify-content:center;
+    font-size:10px;font-weight:700;letter-spacing:.4px;color:var(--ink-2);text-transform:uppercase;
   }
   .file-info{flex:1;min-width:0}
   .file-name{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .file-sub{font-size:11.5px;color:var(--ink-2);margin-top:2px;font-variant-numeric:tabular-nums}
-  .file-actions{display:flex;gap:7px;flex:none}
+  .file-sub{font-size:11.5px;color:var(--ink-3);margin-top:2px;font-variant-numeric:tabular-nums}
   .icon-btn{
-    width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--surface);cursor:pointer;
-    display:flex;align-items:center;justify-content:center;
+    width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--sheet);
+    display:flex;align-items:center;justify-content:center;transition:border-color .15s,background .15s;
   }
+  .icon-btn:hover{border-color:var(--ink-3);background:#F6F8F6}
   .icon-btn svg{width:16px;height:16px;stroke:var(--ink)}
-  .icon-btn:hover{border-color:var(--ink-2)}
   .icon-btn.danger svg{stroke:var(--danger)}
-  .empty{color:var(--ink-2);font-size:13.5px;text-align:center;padding:14px 0 4px}
-  #uploadList{display:flex;flex-direction:column}
-  #uploadList:empty{display:none}
-  .up-bar{height:5px;border-radius:99px;background:#E7E9E3;overflow:hidden;margin-top:7px}
-  .up-fill{height:100%;width:0%;background:var(--pine);border-radius:99px;transition:width .2s}
-  .up-status{font-size:11.5px;color:var(--ink-2);margin-top:4px;font-variant-numeric:tabular-nums}
-  .up-item.failed .up-status{color:var(--danger)}
+  .drop{
+    margin-top:14px;border:1.5px dashed #C4CCC4;border-radius:12px;padding:16px;text-align:center;
+    color:var(--ink-2);font-size:13.5px;line-height:1.7;cursor:pointer;background:#FAFBFA;transition:all .15s;
+  }
+  .drop:hover,.drop.over{border-color:var(--pine);background:var(--pine-tint)}
+  .drop b{color:var(--pine)}
 
-  /* confirm modal */
-  .modal-overlay{position:fixed;inset:0;background:rgba(28,26,22,.45);display:none;align-items:center;justify-content:center;z-index:60;padding:20px}
-  .modal-overlay.show{display:flex}
-  .modal{background:#fff;border-radius:14px;padding:24px 22px;max-width:360px;width:100%;border:1px solid var(--line)}
-  .modal p{font-size:15px;line-height:1.65;margin-bottom:20px}
-  .modal-actions{display:flex;gap:10px;justify-content:flex-end}
-  .btn-danger{padding:10px 20px;font-size:14px;color:#fff;background:var(--danger);border-radius:999px;min-height:42px}
-  .btn-cancel{padding:10px 20px;font-size:14px;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:999px;min-height:42px}
+  .files-pref{
+    margin-top:16px;padding-top:16px;border-top:1px solid var(--line-soft);
+    display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  }
+  .files-pref .pref-label{font-size:13px;font-weight:600}
+  .files-pref .pref-note{font-size:12px;color:var(--ink-3);width:100%}
+  .segmented{display:inline-flex;background:#EFF2EF;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+  .segmented button{
+    appearance:none;border:none;background:transparent;font-size:13px;font-weight:600;color:var(--ink-2);
+    border-radius:999px;padding:7px 15px;min-height:34px;transition:all .15s;white-space:nowrap;
+  }
+  .segmented button[aria-checked="true"]{background:var(--pine);color:#fff;box-shadow:0 2px 6px -2px rgba(23,33,29,.35)}
 
-  /* toast */
+  /* ---------- editor ---------- */
+  .editor-head{display:flex;align-items:center;gap:10px;padding:17px 20px 13px;flex-wrap:wrap}
+  .editor-head h2{font-size:15.5px;font-weight:700}
+  .editor-head .spacer{flex:1}
+  .save-state{font-size:12.5px;color:var(--ink-3);font-weight:600;min-width:52px;text-align:right}
+  .save-state.ok{color:var(--pine)}
+  .btn{
+    appearance:none;font-size:13px;font-weight:600;border-radius:999px;min-height:38px;
+    padding:8px 16px;display:inline-flex;align-items:center;gap:7px;transition:all .15s;
+  }
+  .btn svg{width:14px;height:14px}
+  .btn-primary{background:var(--pine);border:1px solid var(--pine);color:#fff}
+  .btn-primary:hover{background:var(--pine-deep)}
+  .btn-primary svg{stroke:#fff}
+  .btn-ghost{background:var(--sheet);border:1px solid var(--line);color:var(--ink)}
+  .btn-ghost:hover{border-color:var(--ink-3);background:#F6F8F6}
+  .btn-ghost svg{stroke:var(--ink-2)}
+  .btn-ghost.danger-txt{color:var(--danger)}
+
+  .toolbar{
+    display:flex;align-items:center;gap:3px;flex-wrap:wrap;
+    padding:8px 14px;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);
+    background:#FAFBFA;position:sticky;top:0;z-index:5;border-radius:0;
+  }
+  .tool{
+    appearance:none;border:none;background:transparent;min-width:38px;height:38px;border-radius:9px;
+    font-size:14.5px;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;
+    padding:0 9px;transition:background .13s;
+  }
+  .tool:hover{background:#EAF0EB}
+  .tool:active{background:#DCE8DF}
+  .tool svg{width:17px;height:17px;stroke:var(--ink)}
+  .tool.insert-img{
+    background:var(--pine-tint);color:var(--pine-deep);font-weight:700;font-size:13.5px;
+    padding:0 15px;gap:7px;margin-left:4px;border:1px solid #CFE0D6;
+  }
+  .tool.insert-img:hover{background:#DDEBE2}
+  .tool.insert-img svg{stroke:var(--pine)}
+  .tool-sep{width:1px;height:22px;background:var(--line);margin:0 6px;flex:none}
+
+  .editor-hint{padding:10px 20px 0;font-size:12.5px;color:var(--ink-3)}
+  .editor{
+    padding:16px 22px 30px;min-height:430px;outline:none;
+    font-size:16.5px;line-height:1.9;color:var(--ink);caret-color:var(--pine);
+    word-break:break-word;
+  }
+  @media (max-width:640px){.editor{padding:14px 18px 26px;min-height:360px;font-size:16px}}
+  .editor:empty::before{content:attr(data-placeholder);color:var(--ink-3);pointer-events:none}
+  .editor h2{font-family:var(--serif);font-size:23px;line-height:1.45;margin:14px 0 8px;letter-spacing:.02em}
+  .editor p{margin:0 0 10px}
+  .editor blockquote{border-left:3px solid var(--brass);padding:2px 0 2px 16px;color:var(--ink-2);margin:12px 0}
+  .editor ul,.editor ol{padding-left:26px;margin:8px 0 12px}
+  .editor img{
+    display:block;max-width:100%;height:auto;border-radius:12px;margin:14px 0;
+    border:1px solid var(--line-soft);box-shadow:0 10px 28px -14px rgba(23,33,29,.35);
+  }
+  .editor img.selected{outline:2.5px solid var(--pine);outline-offset:2px}
+  .editor a{color:var(--pine);text-underline-offset:3px}
+
+  footer{text-align:center;color:var(--ink-3);font-size:12px;line-height:1.8;padding-bottom:8px}
+
   #toast{
-    position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translate(-50%,20px);
-    background:#26241F;color:#fff;font-size:13.5px;padding:11px 20px;border-radius:999px;
-    opacity:0;pointer-events:none;transition:opacity .25s, transform .25s;z-index:50;max-width:88vw;text-align:center;
-    box-shadow:0 14px 34px -10px rgba(0,0,0,.35);
+    position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translate(-50%,16px);
+    background:#1B2E27;color:#fff;font-size:13.5px;padding:11px 20px;border-radius:999px;
+    opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;max-width:88vw;text-align:center;
+    box-shadow:0 14px 34px -10px rgba(18,32,25,.45);
   }
   #toast.show{opacity:1;transform:translate(-50%,0)}
-  footer{margin-top:32px;text-align:center;color:var(--ink-2);font-size:12px;line-height:1.8}
+  @media (prefers-reduced-motion:reduce){
+    .files-body,.chev{transition:none}
+  }
+
+  /* join */
+  .join-card{max-width:460px;margin:26px auto 0;padding:30px 30px 26px;width:100%}
+  .join-card h2{font-family:var(--serif);font-size:22px;font-weight:700;margin-bottom:9px}
+  .join-card .hint{color:var(--ink-2);font-size:13.5px;line-height:1.8;margin-bottom:20px}
+  #codeInput{
+    width:100%;padding:14px 6px;font-size:30px;font-weight:700;text-align:center;
+    font-family:var(--mono);letter-spacing:12px;text-transform:uppercase;color:var(--ink);
+    background:var(--sheet);border:1.5px solid #C4CCC4;border-radius:12px;outline:none;
+    caret-color:var(--pine);transition:border-color .15s,box-shadow .15s;
+  }
+  #codeInput:focus{border-color:var(--pine);box-shadow:0 0 0 3.5px rgba(30,91,74,.18)}
+  #codeInput::placeholder{color:#7E8C82}
+  .join-btn{width:100%;justify-content:center;margin-top:14px;padding:13px;font-size:15.5px;min-height:48px;border-radius:12px}
+  .join-btn:disabled{background:#D8DCD6;border-color:#D8DCD6;color:#8A948C;cursor:not-allowed}
+  .join-note{margin-top:15px;font-size:12.5px;color:var(--ink-3);line-height:1.75;text-align:center}
+  .error{display:none;margin-bottom:16px;padding:11px 14px;border-radius:10px;font-size:13.5px;background:#F9E9E4;color:var(--danger);border:1px solid rgba(179,38,30,.3)}
+  /* upload progress */
+  #uploadList{display:flex;flex-direction:column}
+  #uploadList:empty{display:none}
+  .up-bar{height:5px;border-radius:99px;background:#E7EAE5;overflow:hidden;margin-top:7px}
+  .up-fill{height:100%;width:0%;background:var(--pine);border-radius:99px;transition:width .2s}
+  .up-status{font-size:11.5px;color:var(--ink-3);margin-top:4px;font-variant-numeric:tabular-nums}
+  .up-item.failed .up-status{color:var(--danger)}
+  .files-actions{display:flex;justify-content:flex-end;margin-top:12px}
+  /* image uploading placeholder inside editor */
+  .img-uploading{
+    display:flex;align-items:center;gap:10px;margin:14px 0;padding:18px;border-radius:12px;
+    border:1.5px dashed #C4CCC4;background:#FAFBFA;color:var(--ink-2);font-size:13.5px;
+  }
+  .img-uploading .spin{
+    width:16px;height:16px;flex:none;border-radius:50%;
+    border:2px solid #CFE0D6;border-top-color:var(--pine);animation:spin .8s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .editor.is-empty::before{content:attr(data-placeholder);color:var(--ink-3);pointer-events:none}
+  /* confirm modal */
+  .modal-overlay{position:fixed;inset:0;background:rgba(18,32,25,.48);display:none;align-items:center;justify-content:center;z-index:70;padding:20px}
+  .modal-overlay.show{display:flex}
+  .modal{background:#fff;border-radius:16px;padding:24px 22px;max-width:370px;width:100%;border:1px solid var(--line);box-shadow:var(--shadow)}
+  .modal p{font-size:15px;line-height:1.65;margin-bottom:20px}
+  .modal-actions{display:flex;gap:10px;justify-content:flex-end}
+  .btn-danger{background:var(--danger);border:1px solid var(--danger);color:#fff}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="brand"><span class="name">wo 与 ni 的共享空间</span><span class="sub">一个令牌，两个人，一间房</span></div>
-  <div class="rule"></div>
 
-  <!-- join -->
-  <section id="joinView" class="card">
-    <div class="join-top">
-      <div>
-        <h2>输入令牌进房</h2>
-        <p class="hint">想一个 5 位令牌，字母和数字随便组合，比如 K7X2P。第一次用这个令牌进来，房间就自动建好；之后任何人输入同一个令牌，看到的都是同一份内容。字母不分大小写。</p>
-      </div>
-      <span class="seal empty" id="sealPreview">· · ·</span>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <h1>wo 与 ni 的共享空间</h1>
+      <p>一个令牌，两个人，一间房</p>
     </div>
+    <div class="spacer"></div>
+    <div class="room-meta" id="roomMeta" style="display:none">
+      <span class="token-chip" title="房间令牌" id="roomName"></span>
+      <span class="session" id="sessionPill"></span>
+      <button class="btn-dark" type="button" id="refreshBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        刷新内容
+      </button>
+      <button class="btn-dark" type="button" id="leaveBtn">退出房间</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap" id="joinWrap">
+  <section class="panel join-card" id="joinView">
+    <h2>输入令牌进房</h2>
+    <p class="hint">想一个 5 位令牌，字母和数字随便组合，比如 K7X2P。第一次用这个令牌进来，房间就自动建好；之后任何人输入同一个令牌，看到的都是同一份内容。字母不分大小写。</p>
     <div class="error" id="joinError"></div>
     <form id="joinForm" autocomplete="off">
-      <div class="field">
-        <input id="codeInput" type="text" placeholder="ABC12" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="5 位令牌">
-      </div>
-      <button class="btn btn-primary" id="joinBtn" type="submit" disabled>进入房间</button>
+      <input id="codeInput" type="text" placeholder="ABC12" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="5 位令牌">
+      <button class="btn btn-primary join-btn" id="joinBtn" type="submit" disabled>进入房间</button>
     </form>
     <p class="join-note">进入后 7 天内免登录，同一台设备打开直接进房。<br>令牌就相当于房间钥匙，只告诉你想分享的人。</p>
   </section>
+  <footer>woni.hidns.cc · 内容只属于持有同一令牌的人<br>请勿存放重要或敏感文件</footer>
+</main>
 
-  <!-- room -->
-  <section id="roomView">
-    <div class="card room-head">
-      <span class="seal"><span id="roomName"></span></span>
-      <span class="who" id="sessionPill"></span>
+<main class="wrap" id="roomView" style="display:none">
+
+  <!-- ===== 共享文件：上方，默认收起 ===== -->
+  <section class="panel files" id="filesPanel" aria-label="共享文件">
+    <button class="files-head" id="filesHead" type="button" aria-expanded="false" aria-controls="filesBody">
+      <span class="files-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      </span>
+      <span>
+        <span class="files-title">共享文件 <span class="count-badge" id="fileCount">0 个文件</span></span>
+        <span class="files-hint" id="filesHint">点击展开，查看全部共享文件</span>
+      </span>
       <span class="spacer"></span>
-      <button class="btn btn-ghost" id="refreshBtn" type="button" title="重新拉取这个房间最新的文本和文件（不刷新令牌，也不是刷新整个页面）"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>刷新内容</button>
-      <button class="btn btn-ghost" id="leaveBtn" type="button">退出房间</button>
-    </div>
-    <div class="grid">
-      <div class="card panel">
-        <div class="panel-head">
-          <h3>共享文本</h3>
-          <span class="spacer"></span>
-          <span class="save-state" id="saveState"></span>
-          <button class="btn btn-small" id="copyBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>复制</button>
-          <button class="btn btn-small danger-txt" id="clearTextBtn" type="button">一键清空</button>
+      <span class="expand-label" id="expandLabel">展开</span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+
+    <div class="files-body" id="filesBody">
+      <div class="files-body-in">
+        <div class="files-content">
+          <div id="uploadList"></div>
+          <div id="fileList"></div>
+          <div class="drop" id="dropZone"><b>点这里选择文件</b>，或把文件拖进来<br>单个 ≤ 500 MB · 最多 10 个</div>
+          <input type="file" id="fileInput" hidden multiple>
+          <div class="files-actions"><button class="btn btn-ghost danger-txt" type="button" id="clearFilesBtn">清空全部文件</button></div>
+
+          <div class="files-pref">
+            <span class="pref-label">每次进入这个房间时，文件窗口</span>
+            <span class="segmented" role="radiogroup" aria-label="进入房间时文件窗口的默认状态">
+              <button type="button" role="radio" data-pref="closed" aria-checked="true">每次关闭</button>
+              <button type="button" role="radio" data-pref="open" aria-checked="false">每次打开</button>
+              <button type="button" role="radio" data-pref="remember" aria-checked="false">记住上次</button>
+            </span>
+            <span class="pref-note">默认「每次关闭」。这个选择按房间记在这台设备上，换个房间可以不一样。</span>
+          </div>
         </div>
-        <textarea id="sharedText" placeholder="在这里写点什么，同房间的人都能看到、修改……"></textarea>
-        <p class="text-meta" id="textMeta"></p>
-      </div>
-      <div class="card panel">
-        <div class="panel-head">
-          <h3>共享文件</h3>
-          <span class="spacer"></span>
-          <span class="pill">单个 ≤ 500 MB · 最多 10 个</span>
-          <button class="btn btn-small danger-txt" id="clearFilesBtn" type="button">一键清空</button>
-        </div>
-        <div class="drop" id="dropZone">
-          <b>点这里选择文件</b><br>电脑上也可以把文件拖进来
-        </div>
-        <input type="file" id="fileInput" hidden multiple>
-        <div id="uploadList"></div>
-        <div class="file-list" id="fileList"></div>
       </div>
     </div>
   </section>
 
+  <!-- ===== 富文本编辑区 ===== -->
+  <section class="panel" aria-label="共享内容">
+    <div class="editor-head">
+      <h2>共享内容</h2>
+      <span class="spacer"></span>
+      <span class="save-state ok" id="saveState">已保存</span>
+      <button class="btn btn-primary" type="button" id="copyBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+        复制图文
+      </button>
+      <button class="btn btn-ghost danger-txt" type="button" id="clearBtn">一键清空</button>
+    </div>
+
+    <div class="toolbar" role="toolbar" aria-label="格式工具栏">
+      <button class="tool" type="button" data-cmd="bold" title="加粗"><b>B</b></button>
+      <button class="tool" type="button" data-cmd="italic" title="斜体"><i>I</i></button>
+      <button class="tool" type="button" data-cmd="underline" title="下划线"><u>U</u></button>
+      <button class="tool" type="button" data-cmd="strikeThrough" title="删除线"><s>S</s></button>
+      <span class="tool-sep"></span>
+      <button class="tool" type="button" id="h2Btn" title="小标题" style="font-family:var(--serif);font-weight:700">标题</button>
+      <button class="tool" type="button" data-cmd="insertUnorderedList" title="无序列表">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>
+      </button>
+      <button class="tool" type="button" data-cmd="insertOrderedList" title="有序列表">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6h1v4M4 10h2M6 18H4c0-1 2-1.5 2-3s-1.2-1.6-2-1"/></svg>
+      </button>
+      <button class="tool" type="button" id="quoteBtn" title="引用">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17c-1.2 0-2-.9-2-2V7c0-1.1.9-2 2-2h3c1.1 0 2 .9 2 2v3c0 3-1.8 5.4-4.5 7"/><path d="M15 17c-1.2 0-2-.9-2-2V7c0-1.1.9-2 2-2h3c1.1 0 2 .9 2 2v3c0 3-1.8 5.4-4.5 7"/></svg>
+      </button>
+      <span class="tool-sep"></span>
+      <button class="tool" type="button" data-cmd="undo" title="撤销">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+      </button>
+      <button class="tool" type="button" data-cmd="redo" title="重做">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+      </button>
+      <button class="tool insert-img" type="button" id="insertImgBtn" title="在光标处插入图片">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5.5-5.5 3 3L17 11l3 3.5"/></svg>
+        插入图片
+      </button>
+      <input type="file" id="imgInput" hidden accept="image/*" multiple>
+    </div>
+
+    <p class="editor-hint">直接在这里写，截图和图片可以粘贴、拖入到文字中间；复制时文字和图片一起复制。</p>
+
+    <div class="editor" id="editor" contenteditable="true" spellcheck="false"
+         data-placeholder="在这里写点什么，同房间的人都能看到、修改……也可以直接把图片粘贴进来。"></div>
+  </section>
+
+
   <footer>woni.hidns.cc · 内容只属于持有同一令牌的人<br>请勿存放重要或敏感文件</footer>
-</div>
+</main>
 <div class="modal-overlay" id="confirmOverlay">
   <div class="modal">
     <p id="confirmMsg"></p>
     <div class="modal-actions">
-      <button class="btn btn-cancel" id="confirmCancel" type="button">取消</button>
+      <button class="btn btn-ghost" id="confirmCancel" type="button">取消</button>
       <button class="btn btn-danger" id="confirmOk" type="button">确认</button>
     </div>
   </div>
 </div>
-<div id="toast"></div>
+<div id="toast" role="status"></div>
+
 <script>
 "use strict";
-/* ===== config ===== */
+/* ===== config / api ===== */
 let API_BASE = "https://woni.static-studio.top";
 const API_FALLBACK = "https://woni-share-api.azureauth.workers.dev";
 async function rawFetch(path, opts){
@@ -289,11 +399,10 @@ const MAX_FILES = 10;
 const SVG_DL = '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg>';
 const SVG_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg>';
 
-/* ===== helpers ===== */
 const $ = id => document.getElementById(id);
 function toast(msg){
   const t = $("toast"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove("show"), 2400);
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600);
 }
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmtSize(n){
@@ -316,8 +425,6 @@ function getSession(){
 function setSession(s){ localStorage.setItem(SESSION_KEY, JSON.stringify(s)); }
 function clearSession(){ localStorage.removeItem(SESSION_KEY); }
 
-/* In-page confirm dialog (native confirm() is suppressed in some
-   embedded/automated browsers, so the page uses its own). */
 let confirmResolve = null;
 function askConfirm(msg, okText){
   return new Promise(resolve => {
@@ -339,13 +446,13 @@ async function api(path, opts = {}){
   const s = getSession();
   const headers = Object.assign({}, opts.headers || {});
   if (s) headers["Authorization"] = "Bearer " + s.token;
-  if (opts.body && typeof opts.body === "object" && !(opts.body instanceof Blob)){
+  if (opts.body && typeof opts.body === "object" && !(opts.body instanceof Blob) && !(opts.body instanceof ArrayBuffer)){
     headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(opts.body);
   }
   const res = await rawFetch(path, Object.assign({}, opts, {headers}));
   let data = null;
-  try{ data = await res.json(); }catch(e){}
+  try{ data = await res.clone().json(); }catch(e){}
   if (res.status === 401){
     clearSession();
     showJoin(data && data.error ? data.error : "登录已过期，请重新输入令牌");
@@ -354,22 +461,37 @@ async function api(path, opts = {}){
   if (!res.ok) throw new Error((data && data.error) || ("请求失败（" + res.status + "）"));
   return data;
 }
+async function authedFetch(path, opts = {}){
+  const s = getSession();
+  const headers = Object.assign({}, opts.headers || {});
+  if (s) headers["Authorization"] = "Bearer " + s.token;
+  const res = await rawFetch(path, Object.assign({}, opts, {headers}));
+  if (res.status === 401){
+    clearSession();
+    showJoin("登录已过期，请重新输入令牌");
+    throw new Error("unauthorized");
+  }
+  return res;
+}
 
 /* ===== views ===== */
 function showJoin(msg){
   $("roomView").style.display = "none";
-  $("joinView").style.display = "block";
+  $("roomMeta").style.display = "none";
+  $("joinWrap").style.display = "flex";
   const e = $("joinError");
   if (msg){ e.textContent = msg; e.style.display = "block"; } else { e.style.display = "none"; }
   stopPoll();
   normalizeCodeInput();
 }
 function showRoom(){
-  $("joinView").style.display = "none";
-  $("roomView").style.display = "block";
+  $("joinWrap").style.display = "none";
+  $("roomView").style.display = "flex";
+  $("roomMeta").style.display = "flex";
   const s = getSession();
   $("roomName").textContent = s.code;
   $("sessionPill").textContent = "免登录至 " + fmtTime(s.expiresAt);
+  applyFilesEntryPreference();
   startPoll();
 }
 
@@ -379,12 +501,6 @@ function normalizeCodeInput(){
   const v = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
   codeInput.value = v;
   $("joinBtn").disabled = v.length !== 5;
-  const seal = $("sealPreview");
-  if (seal){
-    if (v.length){ seal.textContent = v; seal.classList.remove("empty"); }
-    else { seal.textContent = "· · ·"; seal.classList.add("empty"); }
-    if (v.length === 5) seal.classList.add("stamp"); else seal.classList.remove("stamp");
-  }
   return v;
 }
 codeInput.addEventListener("input", normalizeCodeInput);
@@ -399,7 +515,7 @@ $("joinForm").addEventListener("submit", async ev => {
       method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({code})
     });
-    const data = await res.json().catch(()=>null);
+    const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error((data && data.error) || "进入失败，请稍后再试");
     setSession({token:data.token, code:data.code, expiresAt:data.expiresAt});
     showRoom();
@@ -415,75 +531,393 @@ $("joinForm").addEventListener("submit", async ev => {
 $("leaveBtn").addEventListener("click", () => { clearSession(); showJoin(); toast("已退出房间"); });
 $("refreshBtn").addEventListener("click", () => loadRoom(false));
 
-/* ===== room data ===== */
-let textDirty = false, lastTextUpdatedAt = 0, lastSyncedText = "";
+/* ===== files panel: collapsible + per-room entry preference ===== */
+const filesPanel = $("filesPanel"), filesHead = $("filesHead");
+function filesPrefKey(){ const s = getSession(); return "woniShare:filesPref:" + (s ? s.code : ""); }
+function filesLastKey(){ const s = getSession(); return "woniShare:filesLast:" + (s ? s.code : ""); }
+function getFilesPref(){
+  const p = localStorage.getItem(filesPrefKey());
+  return ["closed","open","remember"].includes(p) ? p : "closed";
+}
+function setFilesOpen(open, rememberLast = true){
+  filesPanel.classList.toggle("open", open);
+  filesHead.setAttribute("aria-expanded", String(open));
+  $("expandLabel").textContent = open ? "收起" : "展开";
+  $("filesHint").textContent = open ? "点击收起文件窗口" : "点击展开，查看全部共享文件";
+  if (rememberLast && getSession()) localStorage.setItem(filesLastKey(), open ? "1" : "0");
+}
+function applyFilesEntryPreference(){
+  const pref = getFilesPref();
+  if (pref === "open") setFilesOpen(true, false);
+  else if (pref === "remember") setFilesOpen(localStorage.getItem(filesLastKey()) === "1", false);
+  else setFilesOpen(false, false);
+  document.querySelectorAll("[data-pref]").forEach(b =>
+    b.setAttribute("aria-checked", String(b.dataset.pref === pref)));
+}
+filesHead.addEventListener("click", () => setFilesOpen(!filesPanel.classList.contains("open")));
+document.querySelectorAll("[data-pref]").forEach(b => b.addEventListener("click", () => {
+  localStorage.setItem(filesPrefKey(), b.dataset.pref);
+  applyFilesEntryPreference();
+  /* applyFilesEntryPreference re-applies open/closed immediately, which
+     would fight the user who is looking at the setting; restore the
+     panel to open so they can see what they just chose. The chosen
+     preference takes effect on next entry. */
+  setFilesOpen(true, false);
+  toast("已记住：进入这个房间时文件窗口" +
+    ({closed:"每次关闭", open:"每次打开", remember:"记住上次状态"})[b.dataset.pref]);
+}));
+
+/* ===== rich text: sanitize / serialize / resolve images ===== */
+const editor = $("editor");
+const ALLOWED_TAGS = new Set(["P","BR","B","STRONG","I","EM","U","S","STRIKE","H2","H3","BLOCKQUOTE","UL","OL","LI","A","IMG","DIV","SPAN"]);
+function cleanNode(node){
+  /* Returns a cleaned clone fragment for a node tree. */
+  const frag = document.createDocumentFragment();
+  node.childNodes.forEach(child => {
+    if (child.nodeType === Node.TEXT_NODE){
+      frag.appendChild(document.createTextNode(child.textContent));
+      return;
+    }
+    if (child.nodeType !== Node.ELEMENT_NODE) return;
+    const tag = child.tagName;
+    if (tag === "SCRIPT" || tag === "STYLE" || tag === "IFRAME" || tag === "OBJECT" || tag === "EMBED" || tag === "FORM") return;
+    if (!ALLOWED_TAGS.has(tag)){
+      frag.appendChild(cleanNode(child));
+      return;
+    }
+    if (child.classList && child.classList.contains("img-uploading")) return;
+    const el = document.createElement(tag.toLowerCase());
+    if (tag === "A"){
+      const href = child.getAttribute("href") || "";
+      if (/^(https?:|mailto:)/i.test(href)){
+        el.setAttribute("href", href);
+        el.setAttribute("target", "_blank");
+        el.setAttribute("rel", "noopener noreferrer");
+      }
+    }
+    if (tag === "IMG"){
+      const imgId = child.getAttribute("data-img");
+      const src = child.getAttribute("src") || "";
+      if (imgId && /^[A-Za-z0-9]+$/.test(imgId)) el.setAttribute("data-img", imgId);
+      else if (/^https?:\/\//i.test(src)) el.setAttribute("src", src);
+      else return; /* drop images we cannot resolve (blob:, data:, file:) */
+      const alt = child.getAttribute("alt");
+      if (alt) el.setAttribute("alt", alt.slice(0, 200));
+      frag.appendChild(el);
+      return;
+    }
+    el.appendChild(cleanNode(child));
+    frag.appendChild(el);
+  });
+  return frag;
+}
+function sanitizeHtml(html){
+  const doc = new DOMParser().parseFromString(html || "", "text/html");
+  const holder = document.createElement("div");
+  holder.appendChild(cleanNode(doc.body));
+  return holder.innerHTML;
+}
+function serializeEditor(){
+  const holder = document.createElement("div");
+  holder.appendChild(cleanNode(editor));
+  return holder.innerHTML;
+}
+function plainTextToHtml(text){
+  if (!text) return "";
+  return text.split(/\n{2,}/).map(p =>
+    "<p>" + esc(p).replace(/\n/g, "<br>") + "</p>").join("");
+}
+function refreshEmptyState(){
+  const empty = !editor.innerText.trim() && !editor.querySelector("img,.img-uploading");
+  editor.classList.toggle("is-empty", empty);
+}
+
+/* image blob cache: id -> object URL / data URL */
+const imgUrlCache = new Map();
+const imgDataCache = new Map();
+async function fetchImageBlob(id){
+  const res = await authedFetch("/api/images/" + encodeURIComponent(id));
+  if (!res.ok) throw new Error("图片加载失败");
+  return await res.blob();
+}
+async function resolveImages(root){
+  const imgs = [...root.querySelectorAll("img[data-img]")];
+  await Promise.all(imgs.map(async img => {
+    const id = img.getAttribute("data-img");
+    if (imgUrlCache.has(id)){ img.src = imgUrlCache.get(id); return; }
+    try{
+      const blob = await fetchImageBlob(id);
+      const url = URL.createObjectURL(blob);
+      imgUrlCache.set(id, url);
+      img.src = url;
+    }catch(e){
+      img.alt = (img.alt || "图片") + "（加载失败）";
+    }
+  }));
+}
+async function imageDataUrl(id){
+  if (imgDataCache.has(id)) return imgDataCache.get(id);
+  const blob = await fetchImageBlob(id);
+  const dataUrl = await new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+  imgDataCache.set(id, dataUrl);
+  return dataUrl;
+}
+
+/* ===== room data / sync ===== */
+let textDirty = false, lastTextUpdatedAt = 0, lastSyncedHtml = "";
+function selectionTextOffset(){
+  const sel = getSelection();
+  if (!sel.rangeCount || !editor.contains(sel.anchorNode)) return null;
+  const range = sel.getRangeAt(0).cloneRange();
+  range.selectNodeContents(editor);
+  range.setEnd(sel.anchorNode, sel.anchorOffset);
+  return range.toString().length;
+}
+function restoreSelectionTextOffset(offset){
+  if (offset === null) return;
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  let remaining = offset, node = null;
+  while (walker.nextNode()){
+    node = walker.currentNode;
+    if (remaining <= node.textContent.length){
+      const range = document.createRange();
+      range.setStart(node, remaining);
+      range.collapse(true);
+      const sel = getSelection();
+      sel.removeAllRanges(); sel.addRange(range);
+      return;
+    }
+    remaining -= node.textContent.length;
+  }
+}
 async function loadRoom(first){
   try{
     const data = await api("/api/room");
-    const remoteText = data.text || "";
+    const remoteHtml = data.html ? sanitizeHtml(data.html) : plainTextToHtml(data.text || "");
     const remoteTs = data.textUpdatedAt || 0;
-    // Files always refresh. Text refreshes whenever there are no unsaved
-    // local edits — focus alone must not block it, or the other device's
-    // changes look stuck for minutes.
-    if (!textDirty && remoteTs !== lastTextUpdatedAt){
-      const ta = $("sharedText");
-      const pos = ta.selectionStart;
-      ta.value = remoteText;
-      lastSyncedText = remoteText;
-      try{ ta.setSelectionRange(Math.min(pos, remoteText.length), Math.min(pos, remoteText.length)); }catch(e){}
+    if (!textDirty && remoteTs !== lastTextUpdatedAt && remoteHtml !== lastSyncedHtml){
+      const offset = document.activeElement === editor ? selectionTextOffset() : null;
+      editor.innerHTML = remoteHtml;
+      lastSyncedHtml = remoteHtml;
+      refreshEmptyState();
+      resolveImages(editor);
+      restoreSelectionTextOffset(offset);
     }
     lastTextUpdatedAt = remoteTs;
-    $("textMeta").textContent = lastTextUpdatedAt ? ("最后修改：" + fmtTime(lastTextUpdatedAt)) : "";
     renderFiles(data.files || []);
     if (!first) toast("已刷新内容");
   }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
 }
-
 let saveTimer = null;
-$("sharedText").addEventListener("input", () => {
+function markDirty(){
   textDirty = true;
-  $("saveState").textContent = "待保存…";
-  $("saveState").className = "save-state";
+  refreshEmptyState();
+  const s = $("saveState");
+  s.textContent = "待保存…"; s.className = "save-state";
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveText, 900);
-});
-async function saveText(){
-  const text = $("sharedText").value;
-  $("saveState").textContent = "保存中…";
+  saveTimer = setTimeout(saveContent, 900);
+}
+editor.addEventListener("input", markDirty);
+async function saveContent(){
+  const html = serializeEditor();
+  const text = editor.innerText.replace(/\n{3,}/g, "\n\n").trim();
+  const s = $("saveState");
+  s.textContent = "保存中…";
   try{
-    const data = await api("/api/text", {method:"PUT", body:{text}});
+    const data = await api("/api/text", {method:"PUT", body:{text, html}});
     textDirty = false;
-    lastSyncedText = text;
+    lastSyncedHtml = html;
     lastTextUpdatedAt = data.textUpdatedAt || Date.now();
-    $("textMeta").textContent = "最后修改：" + fmtTime(lastTextUpdatedAt);
-    $("saveState").textContent = "已保存";
-    $("saveState").className = "save-state ok";
+    s.textContent = "已保存"; s.className = "save-state ok";
   }catch(e){
-    $("saveState").textContent = "保存失败";
+    s.textContent = "保存失败";
     if (e.message !== "unauthorized") toast(e.message);
   }
 }
-$("copyBtn").addEventListener("click", async () => {
-  try{ await navigator.clipboard.writeText($("sharedText").value); toast("已复制全文"); }
-  catch(e){ $("sharedText").select(); document.execCommand("copy"); toast("已复制全文"); }
+
+/* ===== toolbar ===== */
+function exec(cmd, val){ editor.focus(); document.execCommand(cmd, false, val || null); markDirty(); }
+document.querySelectorAll("[data-cmd]").forEach(b =>
+  b.addEventListener("mousedown", e => { e.preventDefault(); exec(b.dataset.cmd); }));
+$("h2Btn").addEventListener("mousedown", e => { e.preventDefault(); exec("formatBlock", "h2"); });
+$("quoteBtn").addEventListener("mousedown", e => { e.preventDefault(); exec("formatBlock", "blockquote"); });
+
+/* remember caret so insert-image lands where the user was */
+let savedRange = null;
+document.addEventListener("selectionchange", () => {
+  const sel = getSelection();
+  if (sel.rangeCount && editor.contains(sel.anchorNode)) savedRange = sel.getRangeAt(0).cloneRange();
 });
-$("clearTextBtn").addEventListener("click", async () => {
-  const ta = $("sharedText");
-  if (!ta.value){ toast("文本已经是空的"); return; }
-  if (!await askConfirm("确定要清空共享文本吗？同房间的人那边也会一起清空。", "清空文本")) return;
-  clearTimeout(saveTimer);
-  ta.value = "";
-  textDirty = true;
-  await saveText();
-  toast("文本已清空");
+function insertNodeAtCaret(node){
+  editor.focus();
+  const sel = getSelection();
+  let range = null;
+  if (sel.rangeCount && editor.contains(sel.anchorNode)) range = sel.getRangeAt(0);
+  else if (savedRange && editor.contains(savedRange.startContainer)) range = savedRange;
+  if (range){
+    range.deleteContents();
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    sel.removeAllRanges(); sel.addRange(range);
+  }else{
+    editor.appendChild(node);
+  }
+}
+
+/* ===== image insert: compress -> upload -> inline ===== */
+async function compressImage(file){
+  if (file.type === "image/gif" || file.size < 300 * 1024) return file;
+  try{
+    const bmp = await createImageBitmap(file);
+    const MAX_W = 1920;
+    if (bmp.width <= MAX_W && file.size < 1024 * 1024) return file;
+    const scale = Math.min(1, MAX_W / bmp.width);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(r => canvas.toBlob(r, "image/webp", 0.88));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], (file.name || "image").replace(/\.[^.]+$/, "") + ".webp", {type:"image/webp"});
+  }catch(e){ return file; }
+}
+async function uploadBlob(file, kind, onProgress){
+  const created = await api("/api/uploads", {method:"POST",
+    body:{name:file.name || "image", type:file.type || "application/octet-stream", size:file.size, kind}});
+  const chunkBytes = created.chunkBytes || 8 * 1024 * 1024;
+  const total = Math.max(1, Math.ceil(file.size / chunkBytes));
+  let sent = 0;
+  for (let i = 0; i < total; i++){
+    const part = file.slice(i * chunkBytes, Math.min(file.size, (i + 1) * chunkBytes));
+    const buf = await part.arrayBuffer();
+    const res = await authedFetch("/api/uploads/" + created.fileId + "/chunk?i=" + i, {
+      method:"POST", headers:{"Content-Type":"application/octet-stream"}, body: buf
+    });
+    if (!res.ok){
+      let d = null; try{ d = await res.json(); }catch(e){}
+      throw new Error((d && d.error) || "上传中断，请重试");
+    }
+    sent += buf.byteLength;
+    if (onProgress) onProgress(file.size ? Math.round(sent / file.size * 100) : 100);
+  }
+  const done = await api("/api/uploads/" + created.fileId + "/complete", {method:"POST"});
+  return done.file;
+}
+async function insertImageFile(rawFile){
+  if (!rawFile || !rawFile.type.startsWith("image/")) return;
+  const placeholder = document.createElement("span");
+  placeholder.className = "img-uploading";
+  placeholder.contentEditable = "false";
+  placeholder.innerHTML = '<span class="spin"></span><span class="up-label">图片上传中…</span>';
+  insertNodeAtCaret(placeholder);
+  refreshEmptyState();
+  try{
+    const file = await compressImage(rawFile);
+    const record = await uploadBlob(file, "image", pct => {
+      const label = placeholder.querySelector(".up-label");
+      if (label) label.textContent = "图片上传中 " + pct + "%";
+    });
+    const img = document.createElement("img");
+    img.setAttribute("data-img", record.id);
+    img.alt = rawFile.name || "图片";
+    img.src = URL.createObjectURL(file);
+    imgUrlCache.set(record.id, img.src);
+    const tail = document.createElement("p");
+    tail.innerHTML = "<br>";
+    placeholder.replaceWith(img, tail);
+    const range = document.createRange();
+    range.setStart(tail, 0); range.collapse(true);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    markDirty();
+  }catch(e){
+    placeholder.remove();
+    refreshEmptyState();
+    if (e.message !== "unauthorized") toast("图片插入失败：" + e.message);
+  }
+}
+$("insertImgBtn").addEventListener("click", () => $("imgInput").click());
+$("imgInput").addEventListener("change", e => {
+  [...e.target.files].forEach(insertImageFile); e.target.value = "";
+});
+editor.addEventListener("paste", e => {
+  const items = [...(e.clipboardData ? e.clipboardData.items : [])];
+  const imgs = items.filter(i => i.type.startsWith("image/"));
+  if (imgs.length){
+    e.preventDefault();
+    imgs.forEach(i => insertImageFile(i.getAsFile()));
+    return;
+  }
+  const html = e.clipboardData ? e.clipboardData.getData("text/html") : "";
+  if (html){
+    e.preventDefault();
+    const clean = sanitizeHtml(html);
+    document.execCommand("insertHTML", false, clean);
+    resolveImages(editor);
+    markDirty();
+  }
+  /* plain text paste: browser default */
+});
+editor.addEventListener("dragover", e => e.preventDefault());
+editor.addEventListener("drop", e => {
+  const imgs = [...e.dataTransfer.files].filter(f => f.type.startsWith("image/"));
+  if (imgs.length){ e.preventDefault(); imgs.forEach(insertImageFile); }
+});
+editor.addEventListener("click", e => {
+  editor.querySelectorAll("img.selected").forEach(i => i.classList.remove("selected"));
+  if (e.target.tagName === "IMG") e.target.classList.add("selected");
+});
+
+/* ===== copy rich text: html (images embedded) + plain fallback ===== */
+$("copyBtn").addEventListener("click", async () => {
+  try{
+    const holder = document.createElement("div");
+    holder.appendChild(cleanNode(editor));
+    await Promise.all([...holder.querySelectorAll("img[data-img]")].map(async img => {
+      try{ img.src = await imageDataUrl(img.getAttribute("data-img")); }catch(e){}
+      img.removeAttribute("data-img");
+    }));
+    const html = holder.innerHTML;
+    const text = editor.innerText.replace(/\n{3,}/g, "\n\n").trim();
+    await navigator.clipboard.write([new ClipboardItem({
+      "text/html": new Blob([html], {type:"text/html"}),
+      "text/plain": new Blob([text], {type:"text/plain"}),
+    })]);
+    toast("已复制图文");
+  }catch(err){
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    document.execCommand("copy");
+    toast("已复制图文（兼容方式）");
+  }
+});
+$("clearBtn").addEventListener("click", async () => {
+  if (!editor.innerText.trim() && !editor.querySelector("img")){ toast("内容已经是空的"); return; }
+  if (!await askConfirm("确定要清空共享内容吗？同房间的人那边也会一起清空，文中的图片也会删除。", "清空内容")) return;
+  const imgIds = [...editor.querySelectorAll("img[data-img]")].map(i => i.getAttribute("data-img"));
+  editor.innerHTML = "";
+  markDirty();
+  await saveContent();
+  for (const id of imgIds){
+    try{ await api("/api/images/" + encodeURIComponent(id), {method:"DELETE"}); }catch(e){}
+    imgUrlCache.delete(id); imgDataCache.delete(id);
+  }
+  toast("内容已清空");
 });
 
 /* ===== files ===== */
 let currentFileCount = 0;
 function renderFiles(files){
   currentFileCount = files.length;
+  $("fileCount").textContent = files.length + " 个文件";
   const list = $("fileList");
-  if (!files.length){ list.innerHTML = '<p class="empty">还没有文件，上传第一个吧</p>'; return; }
+  if (!files.length){ list.innerHTML = '<p style="text-align:center;color:var(--ink-3);font-size:13.5px;padding:14px 0 4px">还没有文件，上传第一个吧</p>'; return; }
   list.innerHTML = files.map(f => {
     const ext = (f.name.split(".").pop() || "").slice(0,4);
     const label = f.name.includes(".") ? ext : "file";
@@ -491,10 +925,9 @@ function renderFiles(files){
       '<div class="file-chip">' + esc(label) + '</div>' +
       '<div class="file-info"><div class="file-name" title="' + esc(f.name) + '">' + esc(f.name) + '</div>' +
       '<div class="file-sub">' + fmtSize(f.size) + " · " + fmtTime(f.uploadedAt) + '</div></div>' +
-      '<div class="file-actions">' +
       '<button class="icon-btn" data-dl="' + f.id + '" title="下载" aria-label="下载">' + SVG_DL + '</button>' +
       '<button class="icon-btn danger" data-del="' + f.id + '" title="删除" aria-label="删除">' + SVG_TRASH + '</button>' +
-      '</div></div>';
+      '</div>';
   }).join("");
   list.querySelectorAll("[data-dl]").forEach(b => b.addEventListener("click", () => downloadFile(b.dataset.dl)));
   list.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", () => deleteFile(b.dataset.del)));
@@ -506,18 +939,6 @@ drop.addEventListener("click", () => fileInput.click());
 drop.addEventListener("drop", e => { if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); });
 fileInput.addEventListener("change", () => { if (fileInput.files.length) uploadFiles(fileInput.files); fileInput.value = ""; });
 
-async function authedFetch(path, opts = {}){
-  const s = getSession();
-  const headers = Object.assign({}, opts.headers || {});
-  if (s) headers["Authorization"] = "Bearer " + s.token;
-  const res = await rawFetch(path, Object.assign({}, opts, {headers}));
-  if (res.status === 401){
-    clearSession();
-    showJoin("登录已过期，请重新输入令牌");
-    throw new Error("unauthorized");
-  }
-  return res;
-}
 function createProgressItem(file){
   const ext = (file.name.split(".").pop() || "").slice(0, 4);
   const label = file.name.includes(".") ? ext : "file";
@@ -530,48 +951,26 @@ function createProgressItem(file){
   $("uploadList").appendChild(div);
   return div;
 }
-function setProgress(item, pct, status){
-  if (pct !== null && pct !== undefined) item.querySelector(".up-fill").style.width = pct + "%";
-  if (status) item.querySelector(".up-status").textContent = status;
-}
-async function uploadOne(file){
-  const item = createProgressItem(file);
-  try{
-    const created = await api("/api/uploads", {method:"POST", body:{name:file.name, type:file.type || "application/octet-stream", size:file.size}});
-    const chunkBytes = created.chunkBytes || 8 * 1024 * 1024;
-    const total = Math.max(1, Math.ceil(file.size / chunkBytes));
-    let sent = 0;
-    for (let i = 0; i < total; i++){
-      const part = file.slice(i * chunkBytes, Math.min(file.size, (i + 1) * chunkBytes));
-      const buf = await part.arrayBuffer();
-      const res = await authedFetch("/api/uploads/" + created.fileId + "/chunk?i=" + i, {
-        method:"POST", headers:{"Content-Type":"application/octet-stream"}, body: buf
-      });
-      if (!res.ok){
-        let d = null; try{ d = await res.json(); }catch(e){}
-        throw new Error((d && d.error) || "上传中断，请重试");
-      }
-      sent += buf.byteLength;
-      setProgress(item, file.size ? Math.round(sent / file.size * 100) : 100,
-        "上传中 " + fmtSize(sent) + " / " + fmtSize(file.size));
-    }
-    await api("/api/uploads/" + created.fileId + "/complete", {method:"POST"});
-    setProgress(item, 100, "已完成");
-    setTimeout(() => item.remove(), 700);
-    return true;
-  }catch(e){
-    item.classList.add("failed");
-    setProgress(item, null, "上传失败：" + e.message);
-    if (e.message !== "unauthorized") toast("「" + file.name + "」上传失败：" + e.message);
-    return false;
-  }
-}
 async function uploadFiles(fileList){
   for (const f of Array.from(fileList)){
     if (f.size > MAX_FILE){ toast("「" + f.name + "」超过 500 MB，已跳过"); continue; }
     if (currentFileCount >= MAX_FILES){ toast("房间最多放 10 个文件，「" + f.name + "」已跳过"); continue; }
-    const ok = await uploadOne(f);
-    if (ok) await loadRoom(true);
+    const item = createProgressItem(f);
+    try{
+      await uploadBlob(f, "file", pct => {
+        item.querySelector(".up-fill").style.width = pct + "%";
+        item.querySelector(".up-status").textContent =
+          "上传中 " + fmtSize(Math.round(f.size * pct / 100)) + " / " + fmtSize(f.size);
+      });
+      item.querySelector(".up-fill").style.width = "100%";
+      item.querySelector(".up-status").textContent = "已完成";
+      setTimeout(() => item.remove(), 700);
+      await loadRoom(true);
+    }catch(e){
+      item.classList.add("failed");
+      item.querySelector(".up-status").textContent = "上传失败：" + e.message;
+      if (e.message !== "unauthorized") toast("「" + f.name + "」上传失败：" + e.message);
+    }
   }
 }
 async function downloadFile(id){
@@ -617,6 +1016,7 @@ window.addEventListener("focus", () => {
   if (s){ showRoom(); loadRoom(true); }
   else showJoin();
 })();
+
 </script>
 </body>
 </html>
