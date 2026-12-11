@@ -167,7 +167,6 @@
   .tool.insert-img svg{stroke:var(--pine)}
   .tool-sep{width:1px;height:22px;background:var(--line);margin:0 6px;flex:none}
 
-  .editor-hint{padding:10px 20px 0;font-size:12.5px;color:var(--ink-3)}
   .editor{
     padding:16px 22px 30px;min-height:430px;outline:none;
     font-size:16.5px;line-height:1.9;color:var(--ink);caret-color:var(--pine);
@@ -177,6 +176,7 @@
   .editor:empty::before{content:attr(data-placeholder);color:var(--ink-3);pointer-events:none}
   .editor h2{font-family:var(--serif);font-size:23px;line-height:1.45;margin:14px 0 8px;letter-spacing:.02em}
   .editor p{margin:0 0 10px}
+  .editor p.img-guard{margin:0;min-height:1.9em}
   .editor blockquote{border-left:3px solid var(--brass);padding:2px 0 2px 16px;color:var(--ink-2);margin:12px 0}
   .editor ul,.editor ol{padding-left:26px;margin:8px 0 12px}
   .editor img{
@@ -225,7 +225,7 @@
   .files-actions{display:flex;justify-content:flex-end;margin-top:12px}
   /* image uploading placeholder inside editor */
   .img-uploading{
-    display:flex;align-items:center;gap:10px;margin:14px 0;padding:18px;border-radius:12px;
+    display:flex;align-items:center;gap:10px;margin:14px 0;padding:18px;min-height:120px;border-radius:12px;
     border:1.5px dashed #C4CCC4;background:#FAFBFA;color:var(--ink-2);font-size:13.5px;
   }
   .img-uploading .spin{
@@ -360,8 +360,6 @@
       </button>
       <input type="file" id="imgInput" hidden accept="image/*" multiple>
     </div>
-
-    <p class="editor-hint">直接在这里写，截图和图片可以粘贴、拖入到文字中间；复制时文字和图片一起复制。</p>
 
     <div class="editor" id="editor" contenteditable="true" spellcheck="false"
          data-placeholder="在这里写点什么，同房间的人都能看到、修改……也可以直接把图片粘贴进来。"></div>
@@ -585,7 +583,18 @@ function cleanNode(node){
       frag.appendChild(cleanNode(child));
       return;
     }
+    if (child.classList && child.classList.contains("img-guard") && !child.textContent.trim()) return;
+    if (child.hasAttribute && child.hasAttribute("data-paste-img")){
+      const ph = document.createElement("span");
+      ph.className = "img-uploading";
+      ph.contentEditable = "false";
+      ph.setAttribute("data-paste-img", child.getAttribute("data-paste-img"));
+      ph.innerHTML = '<span class="spin"></span><span class="up-label">图片上传中…</span>';
+      frag.appendChild(ph);
+      return;
+    }
     if (child.classList && child.classList.contains("img-uploading")) return;
+    if ((tag === "P" || tag === "DIV") && !child.textContent.trim() && !child.querySelector("img")) return;
     const el = document.createElement(tag.toLowerCase());
     if (tag === "A"){
       const href = child.getAttribute("href") || "";
@@ -621,6 +630,43 @@ function serializeEditor(){
   const holder = document.createElement("div");
   holder.appendChild(cleanNode(editor));
   return holder.innerHTML;
+}
+/* Every image gets its own line, with an empty guard paragraph wherever
+   there would otherwise be nowhere to click and type (above the first
+   image, below the last, between two images). Guards are stripped on
+   serialize/copy, so they never become blank lines elsewhere. */
+function makeGuard(){
+  const p = document.createElement("p");
+  p.className = "img-guard";
+  p.innerHTML = "<br>";
+  return p;
+}
+function normalizeImages(){
+  [...editor.querySelectorAll("img")].forEach(img => {
+    const parent = img.parentElement;
+    if (parent && parent !== editor && !parent.textContent.trim() &&
+        parent.querySelectorAll("img").length === 1){
+      parent.replaceWith(img);
+    }
+  });
+  [...editor.querySelectorAll("img")].forEach(img => {
+    if (img.parentElement !== editor) return;
+    const prev = img.previousElementSibling;
+    if (!prev || prev.tagName === "IMG" || prev.classList.contains("img-uploading")){
+      img.before(makeGuard());
+    }
+    const next = img.nextElementSibling;
+    if (!next || next.tagName === "IMG" || next.classList.contains("img-uploading")){
+      img.after(makeGuard());
+    }
+  });
+}
+function placeCaretIn(p){
+  editor.focus();
+  const range = document.createRange();
+  range.setStart(p, 0); range.collapse(true);
+  const sel = getSelection();
+  sel.removeAllRanges(); sel.addRange(range);
 }
 function plainTextToHtml(text){
   if (!text) return "";
@@ -703,6 +749,7 @@ async function loadRoom(first){
     if (!textDirty && remoteTs !== lastTextUpdatedAt && remoteHtml !== lastSyncedHtml){
       const offset = document.activeElement === editor ? selectionTextOffset() : null;
       editor.innerHTML = remoteHtml;
+      normalizeImages();
       lastSyncedHtml = remoteHtml;
       refreshEmptyState();
       resolveImages(editor);
@@ -722,7 +769,12 @@ function markDirty(){
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveContent, 900);
 }
-editor.addEventListener("input", markDirty);
+editor.addEventListener("input", () => {
+  editor.querySelectorAll("p.img-guard").forEach(p => {
+    if (p.textContent.trim()) p.classList.remove("img-guard");
+  });
+  markDirty();
+});
 async function saveContent(){
   const html = serializeEditor();
   const text = editor.innerText.replace(/\n{3,}/g, "\n\n").trim();
@@ -840,6 +892,7 @@ async function insertImageFile(rawFile){
     const tail = document.createElement("p");
     tail.innerHTML = "<br>";
     placeholder.replaceWith(img, tail);
+    normalizeImages();
     const range = document.createRange();
     range.setStart(tail, 0); range.collapse(true);
     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
@@ -879,16 +932,13 @@ editor.addEventListener("paste", e => {
     });
     if (pending.length || imgFiles.length){
       e.preventDefault();
-      const holder = document.createElement("div");
-      holder.appendChild(cleanNode(doc.body));
-      /* cleanNode drops unknown attrs; re-mark placeholders by order */
-      const clean = holder.innerHTML;
-      document.execCommand("insertHTML", false, clean);
-      /* placeholders lost their class through cleanNode only if span kept;
-         find spans containing the uploading label text */
-      const phs = [...editor.querySelectorAll("span")].filter(sp =>
-        sp.textContent.includes("图片上传中") && !sp.querySelector("span"));
-      phs.forEach(sp => { if (sp.parentElement) sp.parentElement.classList.add("img-uploading"); });
+      /* Insert DOM nodes directly (not insertHTML) so each uploading
+         placeholder stays exactly where its image belongs in the text;
+         the image then replaces it in place instead of landing at the end. */
+      const frag = cleanNode(doc.body);
+      const phs = [...frag.querySelectorAll("[data-paste-img]")];
+      insertNodeAtCaret(frag);
+      normalizeImages();
       pending.forEach(async (p, i) => {
         const ph = phs[i];
         try{
@@ -906,11 +956,13 @@ editor.addEventListener("paste", e => {
           img.src = URL.createObjectURL(compressed);
           imgUrlCache.set(record.id, img.src);
           if (ph && ph.isConnected) ph.replaceWith(img); else editor.appendChild(img);
+          normalizeImages();
         }catch(err){
           if (/^https?:\/\//i.test(p.src) && ph && ph.isConnected){
             const img = document.createElement("img");
             img.src = p.src; img.alt = p.alt;
             ph.replaceWith(img);
+            normalizeImages();
             toast("有图片没能转存进来，暂时以链接形式显示，原站删图可能会破图");
           } else {
             if (ph) ph.remove();
@@ -926,6 +978,7 @@ editor.addEventListener("paste", e => {
     }
     e.preventDefault();
     document.execCommand("insertHTML", false, sanitizeHtml(html));
+    normalizeImages();
     resolveImages(editor);
     markDirty();
     return;
@@ -943,7 +996,28 @@ editor.addEventListener("drop", e => {
 });
 editor.addEventListener("click", e => {
   editor.querySelectorAll("img.selected").forEach(i => i.classList.remove("selected"));
-  if (e.target.tagName === "IMG") e.target.classList.add("selected");
+  if (e.target.tagName === "IMG"){ e.target.classList.add("selected"); return; }
+  /* Clicking the blank area above/below an image: give the user a fresh
+     line there instead of leaving them wondering where to type. */
+  if (e.target === editor){
+    const imgs = [...editor.querySelectorAll("img")];
+    if (!imgs.length) return;
+    let nearest = null, best = Infinity;
+    imgs.forEach(img => {
+      const r = img.getBoundingClientRect();
+      const d = e.clientY < r.top ? r.top - e.clientY
+        : e.clientY > r.bottom ? e.clientY - r.bottom : 0;
+      if (d < best){ best = d; nearest = img; }
+    });
+    if (!nearest || best > 60) return;
+    const r = nearest.getBoundingClientRect();
+    const above = e.clientY <= (r.top + r.bottom) / 2;
+    const sib = above ? nearest.previousElementSibling : nearest.nextElementSibling;
+    if (sib && sib.classList.contains("img-guard")){ placeCaretIn(sib); return; }
+    const p = makeGuard();
+    if (above) nearest.before(p); else nearest.after(p);
+    placeCaretIn(p);
+  }
 });
 
 /* ===== copy rich text =====
