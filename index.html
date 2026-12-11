@@ -508,14 +508,28 @@ try{
   });
 })();
 async function rawFetch(path, opts){
-  try{ return await fetch(API_BASE + path, opts); }
+  /* Timeout + one retry on the other domain: a hanging connection
+     must never leave the UI spinning forever. Default 20s; large
+     file chunks pass a longer timeout via opts.timeoutMs. */
+  const timeoutMs = (opts && opts.timeoutMs) || 20000;
+  const cleanOpts = Object.assign({}, opts);
+  delete cleanOpts.timeoutMs;
+  async function attempt(base){
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try{ return await fetch(base + path, Object.assign({}, cleanOpts, {signal: ctrl.signal})); }
+    finally{ clearTimeout(timer); }
+  }
+  try{ return await attempt(API_BASE); }
   catch(e){
     const other = API_BASE === API_PRIMARY ? API_FALLBACK : API_PRIMARY;
     API_BASE = other;
     try{ localStorage.setItem("woniShare:apiBase",
-      JSON.stringify({base: other, at: Date.now()})); }catch(e){}
-    return await fetch(API_BASE + path, opts);
-    throw e;
+      JSON.stringify({base: other, at: Date.now()})); }catch(err){}
+    try{ return await attempt(API_BASE); }
+    catch(e2){
+      throw new Error("网络连接异常，操作未完成，请检查网络后重试。");
+    }
   }
 }
 const SESSION_KEY = "woniShareSession";
@@ -1205,7 +1219,8 @@ async function uploadBlob(file, kind, onProgress){
     const part = file.slice(i * chunkBytes, Math.min(file.size, (i + 1) * chunkBytes));
     const buf = await part.arrayBuffer();
     const res = await authedFetch("/api/uploads/" + created.fileId + "/chunk?i=" + i, {
-      method:"POST", headers:{"Content-Type":"application/octet-stream"}, body: buf
+      method:"POST", headers:{"Content-Type":"application/octet-stream"}, body: buf,
+      timeoutMs: 120000
     });
     if (!res.ok){
       let d = null; try{ d = await res.json(); }catch(e){}
