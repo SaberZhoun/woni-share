@@ -1435,7 +1435,10 @@ function selectionHasFormat(cmd){
 }
 function updateToolbarState(){
   const sel = getSelection();
-  const inEditor = sel.rangeCount && editor.contains(sel.anchorNode);
+  /* Highlight only for an actual text selection; a collapsed caret
+     sitting after formatted text must not light the buttons. */
+  const inEditor = sel.rangeCount && !sel.isCollapsed
+    && editor.contains(sel.anchorNode);
   document.querySelectorAll("[data-cmd]").forEach(b => {
     const cmd = b.dataset.cmd;
     let on = false;
