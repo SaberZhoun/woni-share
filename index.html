@@ -241,6 +241,25 @@
   .modal p{font-size:15px;line-height:1.65;margin-bottom:20px}
   .modal-actions{display:flex;gap:10px;justify-content:flex-end}
   .btn-danger{background:var(--danger);border:1px solid var(--danger);color:#fff}
+  /* join options / forms / modals v5 */
+  .join-tabs{display:flex;gap:8px;margin-bottom:18px}
+  .join-tabs button{flex:1;padding:11px 8px;border-radius:12px;border:1.5px solid #C4CCC4;background:var(--sheet);font-size:14.5px;font-weight:600;color:var(--ink-2);cursor:pointer}
+  .join-tabs button[aria-selected="true"]{background:var(--pine);border-color:var(--pine);color:#fff}
+  .field-label{display:block;font-size:13px;font-weight:600;color:var(--ink-2);margin:14px 0 6px;text-align:left}
+  .field-input{width:100%;padding:12px 14px;font-size:16px;border:1.5px solid #C4CCC4;border-radius:12px;background:var(--sheet);color:var(--ink);outline:none;box-sizing:border-box}
+  .field-input:focus{border-color:var(--pine);box-shadow:0 0 0 3.5px rgba(30,91,74,.18)}
+  .field-note{font-size:12.5px;color:var(--ink-3);line-height:1.7;margin-top:8px;text-align:left}
+  .random-code{font-family:var(--mono);font-size:34px;font-weight:700;letter-spacing:10px;text-align:center;padding:14px 0 4px;color:var(--ink)}
+  .dissolve-banner{display:none;align-items:center;gap:12px;padding:12px 18px;border-radius:14px;background:#F9E9E4;border:1px solid rgba(179,38,30,.35);color:#7C2D1E;font-size:14px}
+  .dissolve-banner.show{display:flex}
+  .dissolve-banner .spacer{flex:1}
+  .modal h3{font-family:var(--serif);font-size:19px;margin-bottom:8px}
+  .modal .modal-note{font-size:13px;color:var(--ink-2);line-height:1.7;margin-bottom:6px}
+  .radio-row{display:flex;gap:16px;margin:14px 0 4px;font-size:14.5px}
+  .radio-row label{display:flex;align-items:center;gap:6px;cursor:pointer}
+  .inline-fields{display:flex;gap:8px;align-items:center;margin-top:10px}
+  .inline-fields .field-input{width:auto;flex:1}
+  .inline-fields select{padding:12px 10px;border:1.5px solid #C4CCC4;border-radius:12px;background:var(--sheet);font-size:15px;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -253,12 +272,14 @@
     </div>
     <div class="spacer"></div>
     <div class="room-meta" id="roomMeta" style="display:none">
-      <span class="token-chip" title="房间令牌" id="roomName"></span>
+      <span class="token-chip" title="房间号" id="roomName"></span>
       <span class="session" id="sessionPill"></span>
       <button class="btn-dark" type="button" id="refreshBtn">
         <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
         刷新内容
       </button>
+      <button class="btn-dark" type="button" id="changePwBtn">修改密码</button>
+      <button class="btn-dark" type="button" id="dissolveBtn">解散房间</button>
       <button class="btn-dark" type="button" id="leaveBtn">退出房间</button>
     </div>
   </div>
@@ -266,19 +287,43 @@
 
 <main class="wrap" id="joinWrap">
   <section class="panel join-card" id="joinView">
-    <h2>输入令牌进房</h2>
-    <p class="hint">想一个 5 位令牌，字母和数字随便组合，比如 K7X2P。第一次用这个令牌进来，房间就自动建好；之后任何人输入同一个令牌，看到的都是同一份内容。字母不分大小写。</p>
+    <h2>进入共享房间</h2>
+    <div class="join-tabs" role="tablist">
+      <button type="button" id="tabJoin" role="tab" aria-selected="true">输入房间号</button>
+      <button type="button" id="tabRandom" role="tab" aria-selected="false">随机生成新房间</button>
+    </div>
     <div class="error" id="joinError"></div>
+
     <form id="joinForm" autocomplete="off">
-      <input id="codeInput" type="text" placeholder="ABC12" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="5 位令牌">
-      <button class="btn btn-primary join-btn" id="joinBtn" type="submit" disabled>进入房间</button>
+      <label class="field-label" for="codeInput">房间号（5 位字母或数字，不分大小写）</label>
+      <input id="codeInput" type="text" placeholder="ABC12" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false">
+      <label class="field-label" for="joinPassword">房间密码</label>
+      <input class="field-input" id="joinPassword" type="password" autocomplete="current-password" placeholder="至少 4 位，英文、数字和符号">
+      <p class="field-note">输入已存在的房间号并填对密码即可进入；<b>如果这个房间号还不存在，会直接新建一个房间</b>，并以你填的密码作为房间密码。以前的老房间，默认密码就是房间号本身（全大写），进去后可以改。</p>
+      <button class="btn btn-primary join-btn" id="joinBtn" type="submit" disabled>进入 / 创建房间</button>
     </form>
-    <p class="join-note">进入后 7 天内免登录，同一台设备打开直接进房。<br>令牌就相当于房间钥匙，只告诉你想分享的人。</p>
+
+    <form id="randomForm" autocomplete="off" style="display:none">
+      <p class="field-note" style="margin-top:0">系统为你随机生成一个没人用过的房间号，你只需要设置密码。</p>
+      <div class="random-code" id="randomCode">·····</div>
+      <button class="btn btn-ghost" type="button" id="regenBtn" style="width:100%;justify-content:center">换一个房间号</button>
+      <label class="field-label" for="randomPassword">设置房间密码</label>
+      <input class="field-input" id="randomPassword" type="password" autocomplete="new-password" placeholder="至少 4 位，英文、数字和符号">
+      <label class="field-label" for="randomPassword2">再输入一次确认</label>
+      <input class="field-input" id="randomPassword2" type="password" autocomplete="new-password" placeholder="两次密码要一致">
+      <button class="btn btn-primary join-btn" id="randomBtn" type="submit" disabled>创建并进入房间</button>
+    </form>
+    <p class="join-note">进入后 7 天内免登录，同一台设备打开直接进房。<br>房间号加密码就是钥匙，只告诉你想分享的人。</p>
   </section>
   <footer>woni.hidns.cc · 内容只属于持有同一令牌的人<br>请勿存放重要或敏感文件</footer>
 </main>
 
 <main class="wrap" id="roomView" style="display:none">
+  <div class="dissolve-banner" id="dissolveBanner">
+    <span id="dissolveBannerText"></span>
+    <span class="spacer"></span>
+    <button class="btn btn-ghost" type="button" id="cancelDissolveBtn">取消定时解散</button>
+  </div>
 
   <!-- ===== 共享文件：上方，默认收起 ===== -->
   <section class="panel files" id="filesPanel" aria-label="共享文件">
@@ -377,6 +422,60 @@
     </div>
   </div>
 </div>
+<div class="modal-overlay" id="pwModalOverlay">
+  <div class="modal">
+    <h3 id="pwModalTitle">修改密码</h3>
+    <p class="modal-note" id="pwModalNote"></p>
+    <div id="pwOldWrap">
+      <label class="field-label" for="pwOld">原密码</label>
+      <input class="field-input" id="pwOld" type="password" autocomplete="current-password">
+    </div>
+    <div id="pwNewWrap">
+      <label class="field-label" for="pwNew">新密码</label>
+      <input class="field-input" id="pwNew" type="password" autocomplete="new-password" placeholder="至少 4 位，英文、数字和符号">
+      <label class="field-label" for="pwNew2">再输入一次确认</label>
+      <input class="field-input" id="pwNew2" type="password" autocomplete="new-password">
+    </div>
+    <div class="modal-actions" style="margin-top:20px">
+      <button class="btn btn-ghost" id="pwModalCancel" type="button">取消</button>
+      <button class="btn btn-primary" id="pwModalOk" type="button">确认</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="dissolveOverlay">
+  <div class="modal">
+    <h3>解散房间</h3>
+    <p class="modal-note">解散会删除整个房间，包括里面的文字、图片和全部文件，无法恢复。请输入房间密码确认。</p>
+    <label class="field-label" for="dissolvePassword">房间密码</label>
+    <input class="field-input" id="dissolvePassword" type="password" autocomplete="current-password">
+    <div class="radio-row">
+      <label><input type="radio" name="dissolveMode" value="now" checked> 立即解散</label>
+      <label><input type="radio" name="dissolveMode" value="later"> 定时解散</label>
+    </div>
+    <div id="dissolveLater" style="display:none">
+      <div class="radio-row">
+        <label><input type="radio" name="dissolveWhen" value="after" checked> 多久之后</label>
+        <label><input type="radio" name="dissolveWhen" value="at"> 指定日期时间</label>
+      </div>
+      <div class="inline-fields" id="dissolveAfterWrap">
+        <input class="field-input" id="dissolveAfterValue" type="number" min="1" value="1">
+        <select id="dissolveAfterUnit">
+          <option value="60000">分钟</option>
+          <option value="3600000" selected>小时</option>
+          <option value="86400000">天</option>
+        </select>
+      </div>
+      <div id="dissolveAtWrap" style="display:none;margin-top:10px">
+        <input class="field-input" id="dissolveAt" type="datetime-local" step="1">
+      </div>
+      <p class="field-note">最短 5 分钟，最长 1 个月。到时间后房间和里面所有数据自动删除。</p>
+    </div>
+    <div class="modal-actions" style="margin-top:20px">
+      <button class="btn btn-ghost" id="dissolveCancel" type="button">取消</button>
+      <button class="btn btn-danger" id="dissolveOk" type="button">确认解散</button>
+    </div>
+  </div>
+</div>
 <div id="toast" role="status"></div>
 
 <script>
@@ -453,7 +552,7 @@ async function api(path, opts = {}){
   try{ data = await res.clone().json(); }catch(e){}
   if (res.status === 401){
     clearSession();
-    showJoin(data && data.error ? data.error : "登录已过期，请重新输入令牌");
+    showJoin(data && data.error ? data.error : "登录已过期，请重新输入房间号和密码");
     throw new Error("unauthorized");
   }
   if (!res.ok) throw new Error((data && data.error) || ("请求失败（" + res.status + "）"));
@@ -466,7 +565,7 @@ async function authedFetch(path, opts = {}){
   const res = await rawFetch(path, Object.assign({}, opts, {headers}));
   if (res.status === 401){
     clearSession();
-    showJoin("登录已过期，请重新输入令牌");
+    showJoin("登录已过期，请重新输入房间号和密码");
     throw new Error("unauthorized");
   }
   return res;
@@ -493,41 +592,221 @@ function showRoom(){
   startPoll();
 }
 
-/* ===== join ===== */
+/* ===== join: code+password, or random new room ===== */
+const PW_RE = /^[!-~]{4,64}$/;
 const codeInput = $("codeInput");
+function joinError(msg){
+  const e = $("joinError");
+  if (msg){ e.textContent = msg; e.style.display = "block"; }
+  else e.style.display = "none";
+}
 function normalizeCodeInput(){
   const v = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
   codeInput.value = v;
-  $("joinBtn").disabled = v.length !== 5;
+  $("joinBtn").disabled = !(v.length === 5 && PW_RE.test($("joinPassword").value));
   return v;
 }
 codeInput.addEventListener("input", normalizeCodeInput);
-$("joinForm").addEventListener("submit", async ev => {
-  ev.preventDefault();
-  const code = normalizeCodeInput();
-  if (code.length !== 5) return;
-  const btn = $("joinBtn");
+$("joinPassword").addEventListener("input", normalizeCodeInput);
+
+async function doJoin(code, password, mode, btn, btnText){
   btn.disabled = true; btn.textContent = "正在进入……";
+  joinError(null);
   try{
     const res = await rawFetch("/api/join", {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({code})
+      body: JSON.stringify({code, password, mode})
     });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error((data && data.error) || "进入失败，请稍后再试");
     setSession({token:data.token, code:data.code, expiresAt:data.expiresAt});
     showRoom();
     await loadRoom(true);
-    toast("已进入，令牌 " + data.code);
+    toast(data.created ? "新房间已创建，房间号 " + data.code : "已进入房间 " + data.code);
+    return true;
   }catch(err){
-    const e = $("joinError"); e.textContent = err.message; e.style.display = "block";
-    btn.disabled = false;
+    joinError(err.message);
+    return false;
   }finally{
-    btn.textContent = "进入房间";
+    btn.disabled = false; btn.textContent = btnText;
+    normalizeCodeInput(); validateRandom();
   }
+}
+$("joinForm").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const code = normalizeCodeInput();
+  if (code.length !== 5) return;
+  doJoin(code, $("joinPassword").value, "join", $("joinBtn"), "进入 / 创建房间");
 });
+
+/* random new room */
+let randomCodeValue = "";
+function validateRandom(){
+  $("randomBtn").disabled = !(
+    /^[A-Z0-9]{5}$/.test(randomCodeValue) &&
+    PW_RE.test($("randomPassword").value) &&
+    $("randomPassword").value === $("randomPassword2").value);
+}
+async function fetchRandomCode(){
+  $("randomCode").textContent = "·····";
+  randomCodeValue = ""; validateRandom();
+  try{
+    const res = await rawFetch("/api/random-code", {method:"POST"});
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data.code) throw new Error((data && data.error) || "生成失败");
+    randomCodeValue = data.code;
+    $("randomCode").textContent = data.code;
+  }catch(err){ joinError(err.message); }
+  validateRandom();
+}
+$("regenBtn").addEventListener("click", fetchRandomCode);
+$("randomPassword").addEventListener("input", validateRandom);
+$("randomPassword2").addEventListener("input", validateRandom);
+$("randomForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const ok = await doJoin(randomCodeValue, $("randomPassword").value, "create",
+    $("randomBtn"), "创建并进入房间");
+  if (!ok) fetchRandomCode(); /* code may have been taken meanwhile */
+});
+function setJoinTab(random){
+  $("tabJoin").setAttribute("aria-selected", String(!random));
+  $("tabRandom").setAttribute("aria-selected", String(random));
+  $("joinForm").style.display = random ? "none" : "";
+  $("randomForm").style.display = random ? "" : "none";
+  joinError(null);
+  if (random && !randomCodeValue) fetchRandomCode();
+}
+$("tabJoin").addEventListener("click", () => setJoinTab(false));
+$("tabRandom").addEventListener("click", () => setJoinTab(true));
+
 $("leaveBtn").addEventListener("click", () => { clearSession(); showJoin(); toast("已退出房间"); });
 $("refreshBtn").addEventListener("click", () => loadRoom(false));
+
+/* ===== password modal (change password / confirm with password) ===== */
+let pwModalResolve = null;
+function openPwModal({title, note, showOld, showNew, okText}){
+  $("pwModalTitle").textContent = title;
+  $("pwModalNote").textContent = note || "";
+  $("pwOldWrap").style.display = showOld ? "" : "none";
+  $("pwNewWrap").style.display = showNew ? "" : "none";
+  $("pwModalOk").textContent = okText || "确认";
+  $("pwOld").value = ""; $("pwNew").value = ""; $("pwNew2").value = "";
+  $("pwModalOverlay").classList.add("show");
+  setTimeout(() => (showOld ? $("pwOld") : $("pwNew")).focus(), 50);
+  return new Promise(resolve => { pwModalResolve = resolve; });
+}
+function closePwModal(result){
+  $("pwModalOverlay").classList.remove("show");
+  if (pwModalResolve) pwModalResolve(result);
+  pwModalResolve = null;
+}
+$("pwModalCancel").addEventListener("click", () => closePwModal(null));
+$("pwModalOk").addEventListener("click", () => {
+  closePwModal({oldPassword: $("pwOld").value, newPassword: $("pwNew").value,
+    newPassword2: $("pwNew2").value});
+});
+
+$("changePwBtn").addEventListener("click", async () => {
+  const r = await openPwModal({
+    title: "修改房间密码",
+    note: "老房间的原密码默认是房间号全大写。修改后，其他设备需要用新密码重新进入。",
+    showOld: true, showNew: true, okText: "确认修改",
+  });
+  if (!r) return;
+  if (!PW_RE.test(r.newPassword)){ toast("新密码至少 4 位，只能用英文、数字和符号"); return; }
+  if (r.newPassword !== r.newPassword2){ toast("两次输入的新密码不一致"); return; }
+  try{
+    await api("/api/room/password", {method:"POST",
+      body:{oldPassword: r.oldPassword, newPassword: r.newPassword}});
+    toast("密码已修改");
+  }catch(err){ if (err.message !== "unauthorized") toast(err.message); }
+});
+
+/* ===== dissolve room ===== */
+function fmtDateTime(ts){
+  const d = new Date(ts);
+  const p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth()+1) + "-" + p(d.getDate()) + " " +
+    p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+}
+function updateDissolveBanner(dissolveAt){
+  const banner = $("dissolveBanner");
+  if (dissolveAt && dissolveAt > Date.now()){
+    $("dissolveBannerText").textContent =
+      "本房间将于 " + fmtDateTime(dissolveAt) + " 自动解散，里面所有数据会被删除。";
+    banner.classList.add("show");
+  } else banner.classList.remove("show");
+}
+$("dissolveBtn").addEventListener("click", () => {
+  $("dissolvePassword").value = "";
+  document.querySelector('input[name="dissolveMode"][value="now"]').checked = true;
+  $("dissolveLater").style.display = "none";
+  $("dissolveOk").textContent = "确认解散";
+  $("dissolveOverlay").classList.add("show");
+  setTimeout(() => $("dissolvePassword").focus(), 50);
+});
+$("dissolveCancel").addEventListener("click", () =>
+  $("dissolveOverlay").classList.remove("show"));
+document.querySelectorAll('input[name="dissolveMode"]').forEach(r =>
+  r.addEventListener("change", () => {
+    const later = document.querySelector('input[name="dissolveMode"]:checked').value === "later";
+    $("dissolveLater").style.display = later ? "" : "none";
+    $("dissolveOk").textContent = later ? "确认定时解散" : "确认解散";
+  }));
+document.querySelectorAll('input[name="dissolveWhen"]').forEach(r =>
+  r.addEventListener("change", () => {
+    const at = document.querySelector('input[name="dissolveWhen"]:checked').value === "at";
+    $("dissolveAfterWrap").style.display = at ? "none" : "flex";
+    $("dissolveAtWrap").style.display = at ? "" : "none";
+  }));
+$("dissolveOk").addEventListener("click", async () => {
+  const password = $("dissolvePassword").value;
+  if (!password){ toast("请输入房间密码确认"); return; }
+  const mode = document.querySelector('input[name="dissolveMode"]:checked').value;
+  let at = null;
+  if (mode === "later"){
+    const when = document.querySelector('input[name="dissolveWhen"]:checked').value;
+    if (when === "after"){
+      const v = Number($("dissolveAfterValue").value);
+      const unit = Number($("dissolveAfterUnit").value);
+      if (!(v > 0)){ toast("请输入多长时间之后解散"); return; }
+      at = Date.now() + v * unit;
+    } else {
+      const v = $("dissolveAt").value;
+      if (!v){ toast("请选择解散的日期时间"); return; }
+      at = new Date(v).getTime();
+    }
+    if (at < Date.now() + 5 * 60 * 1000 - 60000){ toast("定时解散最短 5 分钟"); return; }
+    if (at > Date.now() + 30 * 24 * 3600 * 1000){ toast("定时解散最长 1 个月"); return; }
+    if (!await askConfirm("确定要在 " + fmtDateTime(at) + " 解散这个房间吗？到时所有数据会被删除。", "确认定时解散")) return;
+  } else {
+    if (!await askConfirm("确定要立即解散这个房间吗？文字、图片和全部文件都会被删除，无法恢复。", "立即解散")) return;
+  }
+  try{
+    const data = await api("/api/room/dissolve", {method:"POST", body:{password, at}});
+    $("dissolveOverlay").classList.remove("show");
+    if (data.dissolved){
+      clearSession();
+      showJoin("房间已解散，里面所有数据已删除。");
+    } else {
+      updateDissolveBanner(data.dissolveAt);
+      toast("已设置定时解散：" + fmtDateTime(data.dissolveAt));
+    }
+  }catch(err){ if (err.message !== "unauthorized") toast(err.message); }
+});
+$("cancelDissolveBtn").addEventListener("click", async () => {
+  const r = await openPwModal({
+    title: "取消定时解散",
+    note: "输入房间密码确认取消。",
+    showOld: true, showNew: false, okText: "确认取消解散",
+  });
+  if (!r) return;
+  try{
+    await api("/api/room/dissolve", {method:"DELETE", body:{password: r.oldPassword}});
+    updateDissolveBanner(null);
+    toast("已取消定时解散");
+  }catch(err){ if (err.message !== "unauthorized") toast(err.message); }
+});
 
 /* ===== files panel: collapsible + per-room entry preference ===== */
 const filesPanel = $("filesPanel"), filesHead = $("filesHead");
@@ -756,6 +1035,7 @@ async function loadRoom(first){
       restoreSelectionTextOffset(offset);
     }
     lastTextUpdatedAt = remoteTs;
+    updateDissolveBanner(data.dissolveAt || null);
     renderFiles(data.files || []);
     if (!first) toast("已刷新内容");
   }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
