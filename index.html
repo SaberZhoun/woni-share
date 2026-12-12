@@ -1478,8 +1478,9 @@ function insertNodeAtCaret(node){
   else if (savedRange && editor.contains(savedRange.startContainer)) range = savedRange;
   if (range){
     range.deleteContents();
+    const last = node.nodeType === 11 ? node.lastChild : node;
     range.insertNode(node);
-    range.setStartAfter(node);
+    if (last && last.parentNode) range.setStartAfter(last);
     range.collapse(true);
     sel.removeAllRanges(); sel.addRange(range);
   }else{
@@ -1683,7 +1684,7 @@ editor.addEventListener("paste", e => {
          Prefer clipboard files when they cover the HTML images. */
       const useFiles = imgFiles.length && pending.length <= imgFiles.length;
       if (useFiles) phs.forEach(ph => ph.remove());
-      insertNodeAtCaret(frag);
+      if (frag.childNodes.length) insertNodeAtCaret(frag);
       normalizeImages();
       (useFiles ? [] : pending).forEach(async (p, i) => {
         const ph = phs[i];
