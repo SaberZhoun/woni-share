@@ -198,10 +198,10 @@
   /* Stage reserves left/right/bottom zones for controls so nothing
      overlays the image; tapping the image slides the zones away
      and the image expands to full screen. */
-  .img-viewer-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;padding:16px 64px 92px;transition:padding .38s cubic-bezier(.32,.72,.24,1)}
-  .img-viewer.chrome-hidden .img-viewer-stage{padding:0}
-  .img-viewer.zooming .img-viewer-stage{transition:none}
-  .img-viewer-stage img{max-width:100%;max-height:100%;object-fit:contain;transform-origin:center center;will-change:transform;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
+  .img-viewer-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none}
+  
+  .img-viewer-stage img{max-width:calc(100% - 128px);max-height:calc(100% - 108px);object-fit:contain;transition:max-width .38s cubic-bezier(.32,.72,.24,1),max-height .38s cubic-bezier(.32,.72,.24,1);transform-origin:center center;will-change:transform;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
+  .img-viewer.chrome-hidden .img-viewer-stage img{max-width:100%;max-height:100%}
   .img-viewer-bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:18px;padding:14px 18px calc(14px + env(safe-area-inset-bottom));color:#fff;transition:transform .38s cubic-bezier(.32,.72,.24,1),opacity .3s}
   .img-viewer.chrome-hidden .img-viewer-bar{transform:translateY(110%);opacity:0;pointer-events:none}
   .img-viewer-count{font-size:15px;font-variant-numeric:tabular-nums;min-width:64px;text-align:center}
@@ -2313,13 +2313,6 @@ function setViewerChrome(hidden){
   const viewer = $("imgViewer");
   const wasHidden = viewer.classList.contains("chrome-hidden");
   if (wasHidden === hidden) return;
-  /* Casual padding (16 top / 92 bottom) puts the stage centre 38px
-     above screen centre; toggling chrome shifts the image by that
-     much. While zoomed (size frozen), compensate so it stays put. */
-  if ($("imgViewerImg").style.width){
-    vTy += hidden ? -38 : 38;
-    applyViewerTransform(false);
-  }
   viewer.classList.toggle("chrome-hidden", hidden);
 }
 function freezeViewerSize(){
@@ -2330,6 +2323,7 @@ function freezeViewerSize(){
     img.style.height = img.offsetHeight + "px";
     img.style.maxWidth = "none";
     img.style.maxHeight = "none";
+    img.style.transition = "none";
   }
 }
 function resetViewerZoom(){
@@ -2340,6 +2334,7 @@ function resetViewerZoom(){
   img.style.height = "";
   img.style.maxWidth = "";
   img.style.maxHeight = "";
+  img.style.transition = "";
   applyViewerTransform(false);
 }
 function clampViewerPan(){
@@ -2556,9 +2551,11 @@ editor.addEventListener("dblclick", e => {
 });
 
 /* ===== image bubble menu (mobile tap) ===== */
-let bubbleImg = null;
+let bubbleImg = null, bubbleTap = null;
 function showImgBubble(img, tapX, tapY){
   bubbleImg = img;
+  if (tapX != null) bubbleTap = {x: tapX, y: tapY};
+  else if (bubbleTap){ tapX = bubbleTap.x; tapY = bubbleTap.y; }
   const bubble = $("imgBubble");
   bubble.classList.add("show");
   const r = img.getBoundingClientRect();
@@ -2581,6 +2578,7 @@ function showImgBubble(img, tapX, tapY){
 function hideImgBubble(){
   $("imgBubble").classList.remove("show");
   bubbleImg = null;
+  bubbleTap = null;
 }
 async function saveImageById(id, index){
   const blob = await fetchImageBlob(id);
