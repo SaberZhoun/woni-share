@@ -2308,6 +2308,9 @@ function applyViewerTransform(animate){
   img.style.transition = animate ? "transform .28s cubic-bezier(.32,.72,.24,1)" : "none";
   img.style.transform = "translate(" + vTx + "px," + vTy + "px) scale(" + vScale + ")";
 }
+function setViewerChrome(hidden){
+  $("imgViewer").classList.toggle("chrome-hidden", hidden);
+}
 function resetViewerZoom(){
   vScale = 1; vTx = 0; vTy = 0;
   applyViewerTransform(false);
@@ -2354,6 +2357,7 @@ vStage.addEventListener("pointermove", e => {
       vTx = mx - newScale * qx;
       vTy = my - newScale * qy;
       if (vScale === 1){ vTx = 0; vTy = 0; }
+      if (vScale > 1.02) setViewerChrome(true);
       clampViewerPan();
       applyViewerTransform(false);
     }
@@ -2373,8 +2377,11 @@ function vPointerEnd(e){
   const wasPinching = vPointers.size === 2;
   vPointers.delete(e.pointerId);
   if (wasPinching){
-    if (vScale <= 1.02) resetViewerZoom();
-    else { clampViewerPan(); applyViewerTransform(true); }
+    if (vScale <= 1.02){
+      vScale = 1; vTx = 0; vTy = 0;
+      applyViewerTransform(true);
+      setViewerChrome(false);
+    }else { clampViewerPan(); applyViewerTransform(true); }
     return;
   }
   if (vPointers.size !== 0) return;
@@ -2393,7 +2400,9 @@ function vPointerEnd(e){
       if (vScale > 1){
         vScale = 1; vTx = 0; vTy = 0;
         applyViewerTransform(true);
+        setViewerChrome(false);
       }else{
+        setViewerChrome(true);
         const stage = $("imgViewerStage").getBoundingClientRect();
         const mx = e.clientX - (stage.left + stage.width / 2);
         const my = e.clientY - (stage.top + stage.height / 2);
@@ -2408,13 +2417,18 @@ function vPointerEnd(e){
     }
     vLastTapT = now;
     clearTimeout(vTapTimer);
-    /* While zoomed, a single tap does nothing: chrome toggling would
-       resize the stage and shift the zoomed image. */
-    if (vScale === 1){
-      vTapTimer = setTimeout(() => {
-        $("imgViewer").classList.toggle("chrome-hidden");
-      }, 320);
-    }
+    /* Single tap always toggles casual <-> focus mode. Returning to
+       casual also resets zoom so 退出浏览 is immediately reachable. */
+    vTapTimer = setTimeout(() => {
+      const viewer = $("imgViewer");
+      if (viewer.classList.contains("chrome-hidden")){
+        setViewerChrome(false);
+        vScale = 1; vTx = 0; vTy = 0;
+        applyViewerTransform(true);
+      }else{
+        setViewerChrome(true);
+      }
+    }, 320);
   }
 }
 vStage.addEventListener("pointerup", vPointerEnd);
@@ -2423,7 +2437,8 @@ vStage.addEventListener("pointercancel", e => { vPointers.delete(e.pointerId); }
 vStage.addEventListener("wheel", e => {
   e.preventDefault();
   vScale = Math.max(1, Math.min(4, vScale * (e.deltaY < 0 ? 1.12 : 0.89)));
-  if (vScale === 1){ vTx = 0; vTy = 0; }
+  if (vScale === 1){ vTx = 0; vTy = 0; setViewerChrome(false); }
+  else setViewerChrome(true);
   clampViewerPan();
   applyViewerTransform(false);
 }, {passive: false});
