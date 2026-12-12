@@ -267,9 +267,10 @@
   #toast{
     position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translate(-50%,16px);
     background:#1B2E27;color:#fff;font-size:13.5px;padding:11px 20px;border-radius:999px;
-    opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;max-width:88vw;text-align:center;
+    opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:200;max-width:88vw;text-align:center;
     box-shadow:0 14px 34px -10px rgba(18,32,25,.45);
   }
+  body.viewer-open #toast{bottom:calc(104px + env(safe-area-inset-bottom))}
   #toast.show{opacity:1;transform:translate(-50%,0)}
   @media (prefers-reduced-motion:reduce){
     .files-body,.chev{transition:none}
@@ -2316,6 +2317,7 @@ function openImageViewer(startImg){
   const start = Math.max(0, imgs.indexOf(startImg));
   $("imgViewer").classList.remove("chrome-hidden");
   $("imgViewer").classList.add("show");
+  document.body.classList.add("viewer-open");
   viewerScrollY = window.scrollY;
   document.documentElement.style.overflow = "hidden";
   document.body.style.position = "fixed";
@@ -2327,6 +2329,7 @@ function openImageViewer(startImg){
 let viewerScrollY = 0;
 function closeImageViewer(){
   $("imgViewer").classList.remove("show");
+  document.body.classList.remove("viewer-open");
   document.documentElement.style.overflow = "";
   document.body.style.position = "";
   document.body.style.top = "";
