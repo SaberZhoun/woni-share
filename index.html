@@ -191,6 +191,21 @@
     border:1px solid var(--line-soft);box-shadow:0 10px 28px -14px rgba(23,33,29,.35);
   }
   .editor img.selected{outline:2.5px solid var(--pine);outline-offset:2px}
+  .editor img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
+  /* image viewer overlay */
+  .img-viewer{position:fixed;inset:0;background:rgba(10,16,13,.94);display:none;flex-direction:column;z-index:90}
+  .img-viewer.show{display:flex}
+  .img-viewer-stage{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;touch-action:pan-y}
+  .img-viewer-stage img{max-width:100%;max-height:100%;object-fit:contain;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
+  .img-viewer-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px calc(14px + env(safe-area-inset-bottom));color:#fff}
+  .img-viewer-count{font-size:15px;font-variant-numeric:tabular-nums;min-width:56px;text-align:center}
+  .img-viewer-btn{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:999px;padding:10px 20px;font-size:15px;cursor:pointer}
+  .img-viewer-btn:disabled{opacity:.35}
+  .img-viewer-nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:22px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .img-viewer-nav:disabled{opacity:.3}
+  .img-viewer-prev{left:12px}
+  .img-viewer-next{right:12px}
+  .img-viewer-close{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:18px;cursor:pointer;z-index:2}
   .editor a{color:var(--pine);text-underline-offset:3px}
 
   footer{text-align:center;color:var(--ink-3);font-size:12px;line-height:1.8;padding-bottom:8px}
@@ -492,6 +507,19 @@
       <button class="btn btn-ghost" id="dissolveCancel" type="button">取消</button>
       <button class="btn btn-danger" id="dissolveOk" type="button">确认解散</button>
     </div>
+  </div>
+</div>
+<div class="img-viewer" id="imgViewer" role="dialog" aria-label="图片浏览">
+  <button class="img-viewer-close" id="imgViewerClose" type="button" aria-label="关闭">✕</button>
+  <div class="img-viewer-stage" id="imgViewerStage">
+    <img id="imgViewerImg" alt="图片">
+    <button class="img-viewer-nav img-viewer-prev" id="imgViewerPrev" type="button" aria-label="上一张">‹</button>
+    <button class="img-viewer-nav img-viewer-next" id="imgViewerNext" type="button" aria-label="下一张">›</button>
+  </div>
+  <div class="img-viewer-bar">
+    <button class="img-viewer-btn" id="imgViewerSave" type="button">保存图片</button>
+    <div class="img-viewer-count" id="imgViewerCount">1/1</div>
+    <button class="img-viewer-btn" id="imgViewerDone" type="button">关闭</button>
   </div>
 </div>
 <div id="toast" role="status"></div>
@@ -2184,6 +2212,106 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("focus", () => {
   if (getSession() && $("roomView").style.display !== "none") loadRoom(true);
+});
+
+/* ===== image viewer: long-press / double-click an image ===== */
+let viewerIds = [], viewerIndex = 0;
+function viewerShow(i){
+  if (!viewerIds.length) return;
+  viewerIndex = Math.max(0, Math.min(viewerIds.length - 1, i));
+  const id = viewerIds[viewerIndex];
+  const img = $("imgViewerImg");
+  img.removeAttribute("src");
+  const cached = imgUrlCache.get(id);
+  if (cached) img.src = cached;
+  else fetchImageBlob(id).then(blob => {
+    const url = URL.createObjectURL(blob);
+    cacheSet(imgUrlCache, id, url, u => URL.revokeObjectURL(u));
+    if (viewerIds[viewerIndex] === id) img.src = url;
+  }).catch(() => toast("图片加载失败，请重试。"));
+  $("imgViewerCount").textContent = (viewerIndex + 1) + "/" + viewerIds.length;
+  $("imgViewerPrev").disabled = viewerIndex === 0;
+  $("imgViewerNext").disabled = viewerIndex === viewerIds.length - 1;
+}
+function openImageViewer(startImg){
+  const imgs = [...editor.querySelectorAll("img[data-img]")];
+  if (!imgs.length) return;
+  viewerIds = imgs.map(i => i.getAttribute("data-img"));
+  const start = Math.max(0, imgs.indexOf(startImg));
+  $("imgViewer").classList.add("show");
+  viewerShow(start);
+}
+function closeImageViewer(){ $("imgViewer").classList.remove("show"); }
+$("imgViewerClose").addEventListener("click", closeImageViewer);
+$("imgViewerDone").addEventListener("click", closeImageViewer);
+$("imgViewerPrev").addEventListener("click", () => viewerShow(viewerIndex - 1));
+$("imgViewerNext").addEventListener("click", () => viewerShow(viewerIndex + 1));
+document.addEventListener("keydown", e => {
+  if (!$("imgViewer").classList.contains("show")) return;
+  if (e.key === "Escape") closeImageViewer();
+  if (e.key === "ArrowLeft") viewerShow(viewerIndex - 1);
+  if (e.key === "ArrowRight") viewerShow(viewerIndex + 1);
+});
+/* swipe left/right on the stage */
+let viewerTouchX = null;
+$("imgViewerStage").addEventListener("touchstart", e => {
+  viewerTouchX = e.touches[0].clientX;
+}, {passive: true});
+$("imgViewerStage").addEventListener("touchend", e => {
+  if (viewerTouchX === null) return;
+  const dx = e.changedTouches[0].clientX - viewerTouchX;
+  viewerTouchX = null;
+  if (Math.abs(dx) < 48) return;
+  viewerShow(viewerIndex + (dx < 0 ? 1 : -1));
+}, {passive: true});
+$("imgViewerSave").addEventListener("click", async () => {
+  const id = viewerIds[viewerIndex];
+  if (!id) return;
+  const btn = $("imgViewerSave");
+  btn.disabled = true;
+  try{
+    const blob = await fetchImageBlob(id);
+    const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "image-" + (viewerIndex + 1) + "." + ext;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast("图片已开始保存。");
+  }catch(e){
+    toast("保存失败，请长按图片选择保存。");
+  }finally{ btn.disabled = false; }
+});
+/* Long-press (touch) or double-click (mouse) opens the viewer.
+   A plain click still selects the image for copying. */
+let longPressTimer = null, longPressImg = null;
+editor.addEventListener("touchstart", e => {
+  const img = e.target.tagName === "IMG" ? e.target : null;
+  if (!img || !img.getAttribute("data-img")) return;
+  longPressImg = img;
+  clearTimeout(longPressTimer);
+  longPressTimer = setTimeout(() => {
+    if (longPressImg === img){
+      if (navigator.vibrate) navigator.vibrate(10);
+      openImageViewer(img);
+    }
+  }, 480);
+}, {passive: true});
+["touchmove","touchend","touchcancel"].forEach(ev =>
+  editor.addEventListener(ev, () => {
+    clearTimeout(longPressTimer);
+    longPressImg = null;
+  }, {passive: true}));
+editor.addEventListener("contextmenu", e => {
+  if (e.target.tagName === "IMG" && e.target.getAttribute("data-img"))
+    e.preventDefault();
+});
+editor.addEventListener("dblclick", e => {
+  if (e.target.tagName === "IMG" && e.target.getAttribute("data-img"))
+    openImageViewer(e.target);
 });
 
 /* ===== boot ===== */
