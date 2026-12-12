@@ -193,19 +193,25 @@
   .editor img.selected{outline:2.5px solid var(--pine);outline-offset:2px}
   .editor img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
   /* image viewer overlay */
-  .img-viewer{position:fixed;inset:0;background:rgba(10,16,13,.94);display:none;flex-direction:column;z-index:90}
-  .img-viewer.show{display:flex}
-  .img-viewer-stage{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;touch-action:pan-y}
+  .img-viewer{position:fixed;inset:0;background:rgba(10,16,13,.96);display:none;z-index:90}
+  .img-viewer.show{display:block}
+  /* Stage reserves left/right/bottom zones for controls so nothing
+     overlays the image; tapping the image slides the zones away
+     and the image expands to full screen. */
+  .img-viewer-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:pan-y;padding:16px 64px 92px;transition:padding .38s cubic-bezier(.32,.72,.24,1)}
+  .img-viewer.chrome-hidden .img-viewer-stage{padding:0}
   .img-viewer-stage img{max-width:100%;max-height:100%;object-fit:contain;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
-  .img-viewer-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px calc(14px + env(safe-area-inset-bottom));color:#fff}
-  .img-viewer-count{font-size:15px;font-variant-numeric:tabular-nums;min-width:56px;text-align:center}
-  .img-viewer-btn{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:999px;padding:10px 20px;font-size:15px;cursor:pointer}
+  .img-viewer-bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:18px;padding:14px 18px calc(14px + env(safe-area-inset-bottom));color:#fff;transition:transform .38s cubic-bezier(.32,.72,.24,1),opacity .3s}
+  .img-viewer.chrome-hidden .img-viewer-bar{transform:translateY(110%);opacity:0;pointer-events:none}
+  .img-viewer-count{font-size:15px;font-variant-numeric:tabular-nums;min-width:64px;text-align:center}
+  .img-viewer-btn{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:999px;padding:10px 20px;font-size:15px;cursor:pointer;min-width:104px}
   .img-viewer-btn:disabled{opacity:.35}
-  .img-viewer-nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:22px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .img-viewer-nav{position:absolute;top:50%;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:22px;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2;transition:transform .38s cubic-bezier(.32,.72,.24,1),opacity .3s}
   .img-viewer-nav:disabled{opacity:.3}
-  .img-viewer-prev{left:12px}
-  .img-viewer-next{right:12px}
-  .img-viewer-close{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:18px;cursor:pointer;z-index:2}
+  .img-viewer-prev{left:10px;transform:translateY(-50%)}
+  .img-viewer-next{right:10px;transform:translateY(-50%)}
+  .img-viewer.chrome-hidden .img-viewer-prev{transform:translate(-160%,-50%);opacity:0;pointer-events:none}
+  .img-viewer.chrome-hidden .img-viewer-next{transform:translate(160%,-50%);opacity:0;pointer-events:none}
   /* tap bubble menu on images (mobile) */
   .img-bubble{position:fixed;z-index:85;display:none;background:#1B2E27;border-radius:999px;box-shadow:0 12px 32px -8px rgba(0,0,0,.45);overflow:hidden}
   .img-bubble.show{display:flex}
@@ -517,16 +523,15 @@
   </div>
 </div>
 <div class="img-viewer" id="imgViewer" role="dialog" aria-label="图片浏览">
-  <button class="img-viewer-close" id="imgViewerClose" type="button" aria-label="关闭">✕</button>
   <div class="img-viewer-stage" id="imgViewerStage">
     <img id="imgViewerImg" alt="图片">
-    <button class="img-viewer-nav img-viewer-prev" id="imgViewerPrev" type="button" aria-label="上一张">‹</button>
-    <button class="img-viewer-nav img-viewer-next" id="imgViewerNext" type="button" aria-label="下一张">›</button>
   </div>
+  <button class="img-viewer-nav img-viewer-prev" id="imgViewerPrev" type="button" aria-label="上一张">‹</button>
+  <button class="img-viewer-nav img-viewer-next" id="imgViewerNext" type="button" aria-label="下一张">›</button>
   <div class="img-viewer-bar">
     <button class="img-viewer-btn" id="imgViewerSave" type="button">保存图片</button>
     <div class="img-viewer-count" id="imgViewerCount">1/1</div>
-    <button class="img-viewer-btn" id="imgViewerDone" type="button">关闭</button>
+    <button class="img-viewer-btn" id="imgViewerDone" type="button">退出浏览</button>
   </div>
 </div>
 <div class="img-bubble" id="imgBubble" role="menu">
@@ -2262,11 +2267,11 @@ function openImageViewer(startImg){
   if (!imgs.length) return;
   viewerIds = imgs.map(i => i.getAttribute("data-img"));
   const start = Math.max(0, imgs.indexOf(startImg));
+  $("imgViewer").classList.remove("chrome-hidden");
   $("imgViewer").classList.add("show");
   viewerShow(start);
 }
 function closeImageViewer(){ $("imgViewer").classList.remove("show"); }
-$("imgViewerClose").addEventListener("click", closeImageViewer);
 $("imgViewerDone").addEventListener("click", closeImageViewer);
 $("imgViewerPrev").addEventListener("click", () => viewerShow(viewerIndex - 1));
 $("imgViewerNext").addEventListener("click", () => viewerShow(viewerIndex + 1));
@@ -2278,16 +2283,34 @@ document.addEventListener("keydown", e => {
 });
 /* swipe left/right on the stage */
 let viewerTouchX = null;
+let viewerTouchY = null, viewerTouchT = 0;
 $("imgViewerStage").addEventListener("touchstart", e => {
   viewerTouchX = e.touches[0].clientX;
+  viewerTouchY = e.touches[0].clientY;
+  viewerTouchT = Date.now();
 }, {passive: true});
 $("imgViewerStage").addEventListener("touchend", e => {
   if (viewerTouchX === null) return;
   const dx = e.changedTouches[0].clientX - viewerTouchX;
+  const dy = e.changedTouches[0].clientY - viewerTouchY;
+  const dt = Date.now() - viewerTouchT;
   viewerTouchX = null;
-  if (Math.abs(dx) < 48) return;
-  viewerShow(viewerIndex + (dx < 0 ? 1 : -1));
+  viewerTouchY = null;
+  if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy)){
+    viewerShow(viewerIndex + (dx < 0 ? 1 : -1));
+    return;
+  }
+  /* A short tap toggles the control zones (long-press still saves). */
+  if (Math.hypot(dx, dy) < 12 && dt < 350){
+    $("imgViewer").classList.toggle("chrome-hidden");
+  }
 }, {passive: true});
+/* Desktop: click toggles too. */
+$("imgViewerImg").addEventListener("click", () => {
+  if (!window.matchMedia("(pointer: coarse)").matches){
+    $("imgViewer").classList.toggle("chrome-hidden");
+  }
+});
 $("imgViewerSave").addEventListener("click", async () => {
   const id = viewerIds[viewerIndex];
   if (!id) return;
