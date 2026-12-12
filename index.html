@@ -200,6 +200,7 @@
      and the image expands to full screen. */
   .img-viewer-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;padding:16px 64px 92px;transition:padding .38s cubic-bezier(.32,.72,.24,1)}
   .img-viewer.chrome-hidden .img-viewer-stage{padding:0}
+  .img-viewer.zooming .img-viewer-stage{transition:none}
   .img-viewer-stage img{max-width:100%;max-height:100%;object-fit:contain;transform-origin:center center;will-change:transform;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
   .img-viewer-bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:18px;padding:14px 18px calc(14px + env(safe-area-inset-bottom));color:#fff;transition:transform .38s cubic-bezier(.32,.72,.24,1),opacity .3s}
   .img-viewer.chrome-hidden .img-viewer-bar{transform:translateY(110%);opacity:0;pointer-events:none}
@@ -2309,9 +2310,20 @@ function applyViewerTransform(animate){
   img.style.transform = "translate(" + vTx + "px," + vTy + "px) scale(" + vScale + ")";
 }
 function setViewerChrome(hidden){
-  $("imgViewer").classList.toggle("chrome-hidden", hidden);
+  const viewer = $("imgViewer");
+  const wasHidden = viewer.classList.contains("chrome-hidden");
+  if (wasHidden === hidden) return;
+  /* Casual padding (16 top / 92 bottom) puts the stage centre 38px
+     above screen centre; toggling chrome shifts the image by that
+     much. While zoomed (size frozen), compensate so it stays put. */
+  if ($("imgViewerImg").style.width){
+    vTy += hidden ? -38 : 38;
+    applyViewerTransform(false);
+  }
+  viewer.classList.toggle("chrome-hidden", hidden);
 }
 function freezeViewerSize(){
+  $("imgViewer").classList.add("zooming");
   const img = $("imgViewerImg");
   if (!img.style.width){
     img.style.width = img.offsetWidth + "px";
@@ -2319,6 +2331,7 @@ function freezeViewerSize(){
   }
 }
 function resetViewerZoom(){
+  $("imgViewer").classList.remove("zooming");
   vScale = 1; vTx = 0; vTy = 0;
   const img = $("imgViewerImg");
   img.style.width = "";
@@ -2618,7 +2631,16 @@ function hideBubbleAndDeselect(){
 }
 /* Hide on deliberate scrolling (finger drag / wheel), not on the
    momentum scroll events that continue after a tap during a fling. */
-document.addEventListener("touchmove", hideBubbleAndDeselect, {passive: true});
+let bubbleTouchPos = null;
+document.addEventListener("touchstart", e => {
+  bubbleTouchPos = {x: e.touches[0].clientX, y: e.touches[0].clientY};
+}, {passive: true});
+document.addEventListener("touchmove", e => {
+  if (!bubbleImg || !bubbleTouchPos) return;
+  const dx = e.touches[0].clientX - bubbleTouchPos.x;
+  const dy = e.touches[0].clientY - bubbleTouchPos.y;
+  if (Math.hypot(dx, dy) > 12) hideBubbleAndDeselect();
+}, {passive: true});
 window.addEventListener("wheel", hideBubbleAndDeselect, {passive: true});
 window.addEventListener("resize", hideImgBubble);
 
