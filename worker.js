@@ -71,7 +71,16 @@ function normalizeCode(raw) {
 }
 
 const PW_RE = /^[!-~]{4,64}$/; // 4+ chars, ASCII letters/digits/symbols only
+const PBKDF2_ITER = 60000;
 async function hashPassword(password, salt) {
+  const key = await crypto.subtle.importKey("raw",
+    new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt),
+      iterations: PBKDF2_ITER }, key, 256);
+  return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function legacyHashPassword(password, salt) {
   const data = new TextEncoder().encode(salt + ":" + password);
   const digest = await crypto.subtle.digest("SHA-256", data);
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -102,6 +111,7 @@ function stripInternal(f) {
 class RoomImpl {
   constructor(ctx, env) {
     this.ctx = ctx;
+    this.env = env;
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS chunks (fid TEXT, idx INTEGER, data, PRIMARY KEY (fid, idx))");
@@ -132,30 +142,46 @@ class RoomImpl {
     const referenced = new Set();
     for (const m of String(html || "").matchAll(/data-img="([A-Za-z0-9]+)"/g)) referenced.add(m[1]);
     const cutoff = Date.now() - 10 * 60 * 1000;
+    const all = this.images();
     const keep = [];
-    for (const img of this.images()) {
+    for (const img of all) {
       if (!referenced.has(img.id) && (img.uploadedAt || 0) < cutoff) this.dropChunks(img.id);
       else keep.push(img);
     }
-    if (keep.length !== this.images().length) this.put("images", JSON.stringify(keep));
+    if (keep.length !== all.length) this.put("images", JSON.stringify(keep));
   }
   hasSessions() {
-    const rows = [...this.sql.exec("SELECT k FROM kv WHERE k LIKE 'sess:%' LIMIT 1")];
-    return rows.length > 0;
+    // Only unexpired sessions claim a room; expired rows are cleaned up
+    // here so an abandoned room code is eventually released.
+    const rows = [...this.sql.exec("SELECT k, v FROM kv WHERE k LIKE 'sess:%'")];
+    let live = false;
+    for (const r of rows) {
+      if (parseInt(r.v, 10) > Date.now()) live = true;
+      else this.del(r.k);
+    }
+    return live;
   }
   claimed() {
-    return this.get("password") !== null || this.get("text") !== null ||
-      this.files().length > 0 || this.images().length > 0 || this.hasSessions();
+    const rows = [...this.sql.exec(
+      "SELECT EXISTS(SELECT 1 FROM kv WHERE k IN ('password','text')) AS x")];
+    if (rows.length && rows[0].x) return true;
+    return this.files().length > 0 || this.images().length > 0 || this.hasSessions();
   }
   async setPassword(password) {
     const salt = randomHex(16);
-    this.put("password", JSON.stringify({ salt, hash: await hashPassword(password, salt) }));
+    this.put("password", JSON.stringify(
+      { salt, hash: await hashPassword(password, salt), algo: "pbkdf2" }));
   }
   async checkPassword(password, code) {
     const raw = this.get("password");
     if (!raw) return password === code; // pre-password rooms: default = code (uppercase)
     const rec = JSON.parse(raw);
-    return (await hashPassword(password, rec.salt)) === rec.hash;
+    if (rec.algo === "pbkdf2")
+      return (await hashPassword(password, rec.salt)) === rec.hash;
+    // Legacy single-round SHA-256 record: verify, then upgrade in place.
+    if ((await legacyHashPassword(password, rec.salt)) !== rec.hash) return false;
+    await this.setPassword(password);
+    return true;
   }
   async wipe() {
     this.sql.exec("DELETE FROM kv");
@@ -164,7 +190,11 @@ class RoomImpl {
   }
   async alarm() {
     const at = parseInt(this.get("dissolveAt") || "0", 10);
-    if (at && at <= Date.now()) await this.wipe();
+    if (at && at <= Date.now()) {
+      const code = this.get("code");
+      await this.wipe();
+      if (code && this.env) await wipeLegacy(this.env, code);
+    }
   }
   /* Brute-force guard, persisted in the room DO so refresh / new
      browser / new device cannot reset it. 10 attempts; from the 5th
@@ -203,9 +233,7 @@ class RoomImpl {
     }
     g.fails += 1;
     this.put("authguard", JSON.stringify(g));
-    let msg = legacyHint
-      ? "抱歉，您输入的密码不正确。提示：该房间为早期创建的房间，默认密码为房间号（全大写）。"
-      : "抱歉，您输入的密码不正确，请重新输入。";
+    let msg = "抱歉，您输入的密码不正确，请重新输入。";
     if (g.fails >= 5) {
       msg += "您还可尝试 " + (10 - g.fails) + " 次，次数用尽后房间将暂时锁定。";
     }
@@ -259,6 +287,7 @@ class RoomImpl {
         else bytes = b64ToBytes(d);
         controller.enqueue(bytes);
       },
+      cancel() { try { cursor.return && cursor.return(); } catch (e) {} },
     });
     return new Response(stream, {
       status: 200,
@@ -278,6 +307,40 @@ class RoomImpl {
     return this.streamFile(rec, inline);
   }
 
+  async handleAuth(request) {
+    const body = await request.json().catch(() => null);
+      const code = normalizeCode(body && body.code);
+      const password = body && typeof body.password === "string" ? body.password : "";
+      if (!code) return json({ error: "房间号为 5 位字母或数字，请完整输入。" }, 400);
+      if (!PW_RE.test(password)) return json({ error: "密码长度至少为 4 位，且仅可包含英文、数字和符号。" }, 400);
+      const guard = this.guardState();
+      if (guard.permanent) return json({ error: this.guardPermanentMessage() }, 403);
+      if (guard.lockUntil > Date.now()) {
+        return json({ error: this.guardLockMessage(guard.lockUntil) }, 429);
+      }
+      let created = false;
+      if (this.get("password") !== null) {
+        if (body.mode === "create") return json({ error: "该房间号已被占用，请更换后重试。" }, 409);
+        if (!await this.checkPassword(password, code)) return this.guardFail(false);
+      } else if (this.claimed()) {
+        // Room from before passwords existed: default password = code.
+        if (body.mode === "create") return json({ error: "该房间号已被占用，请更换后重试。" }, 409);
+        if (password !== code) return this.guardFail(true);
+        await this.setPassword(code);
+      } else {
+        if (password.toUpperCase() === code) {
+          return json({ error: "密码不得与房间号相同，请重新设置。" }, 400);
+        }
+        await this.setPassword(password);
+        created = true;
+      }
+      this.del("authguard"); this.del("authfail");
+      this.put("code", code);
+      const token = code + "." + randomHex(24);
+      this.put("sess:" + token, String(Date.now() + SESSION_TTL_MS));
+      return json({ ok: true, token, code, created, expiresAt: Date.now() + SESSION_TTL_MS });
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -285,58 +348,47 @@ class RoomImpl {
       // Timed dissolve: alarm normally fires, this is the lazy backstop.
       const dissolveAt = parseInt(this.get("dissolveAt") || "0", 10);
       if (dissolveAt && dissolveAt <= Date.now() && path !== "/__wipe") {
+        const c = this.get("code");
         await this.wipe();
+        if (c && this.env) await wipeLegacy(this.env, c);
       }
       if (path === "/__wipe" && request.method === "POST") {
         await this.wipe();
         return json({ ok: true });
       }
       if (path === "/__auth" && request.method === "POST") {
-        const body = await request.json().catch(() => null);
-        const code = normalizeCode(body && body.code);
-        const password = body && typeof body.password === "string" ? body.password : "";
-        if (!code) return json({ error: "房间号为 5 位字母或数字，请完整输入。" }, 400);
-        if (!PW_RE.test(password)) return json({ error: "密码长度至少为 4 位，且仅可包含英文、数字和符号。" }, 400);
-        const guard = this.guardState();
-        if (guard.permanent) return json({ error: this.guardPermanentMessage() }, 403);
-        if (guard.lockUntil > Date.now()) {
-          return json({ error: this.guardLockMessage(guard.lockUntil) }, 429);
-        }
-        let created = false;
-        if (this.get("password") !== null) {
-          if (body.mode === "create") return json({ error: "该房间号已被占用，请更换后重试。" }, 409);
-          if (!await this.checkPassword(password, code)) return this.guardFail(false);
-        } else if (this.claimed()) {
-          // Room from before passwords existed: default password = code.
-          if (body.mode === "create") return json({ error: "该房间号已被占用，请更换后重试。" }, 409);
-          if (password !== code) return this.guardFail(true);
-          await this.setPassword(code);
-        } else {
-          if (password.toUpperCase() === code) {
-            return json({ error: "密码不得与房间号相同，请重新设置。" }, 400);
-          }
-          await this.setPassword(password);
-          created = true;
-        }
-        this.del("authguard"); this.del("authfail");
-        const token = code + "." + randomHex(24);
-        this.put("sess:" + token, String(Date.now() + SESSION_TTL_MS));
-        return json({ ok: true, token, code, created, expiresAt: Date.now() + SESSION_TTL_MS });
+        // Serialize auth so parallel attempts cannot slip past the
+        // brute-force guard before failures are counted.
+        return await this.ctx.blockConcurrencyWhile(() => this.handleAuth(request));
+      }
+      if (path === "/__seed-chunk" && request.method === "POST") {
+        const fid = url.searchParams.get("fid") || "";
+        const idx = parseInt(url.searchParams.get("i") || "-1", 10);
+        if (!/^[A-Za-z0-9]+$/.test(fid) || !(idx >= 0))
+          return json({ error: "请求参数不正确。" }, 400);
+        const buf = new Uint8Array(await request.arrayBuffer());
+        if (buf.length > CHUNK_BYTES + 1024)
+          return json({ error: "文件分片大小超出限制，上传已终止。" }, 400);
+        this.sql.exec("INSERT OR REPLACE INTO chunks (fid, idx, data) VALUES (?, ?, ?)",
+          fid, idx, buf);
+        return json({ ok: true });
       }
       if (path === "/__admin-unlock" && request.method === "POST") {
         this.del("authguard"); this.del("authfail");
         return json({ ok: true });
       }
       if (path === "/__state" && request.method === "GET") {
-        return json({ empty: !this.claimed(), claimed: this.claimed() });
+        const c = this.claimed(); return json({ empty: !c, claimed: c });
       }
 
       if (path === "/__seed" && request.method === "POST") {
-        if (this.get("text") !== null || this.files().length || this.images().length) {
+        if (this.get("password") !== null || this.get("text") !== null ||
+            this.files().length || this.images().length) {
           return json({ ok: true, skipped: true });
         }
         const body = await request.json().catch(() => null);
         if (body) {
+          if (body.code) this.put("code", body.code);
           if (body.text) this.put("text", JSON.stringify(body.text));
           if (body.passwordRec) this.put("password", body.passwordRec);
           if (body.authguard) this.put("authguard", body.authguard);
@@ -439,6 +491,13 @@ class RoomImpl {
         const text = body && typeof body.text === "string" ? body.text : "";
         const html = body && typeof body.html === "string" ? body.html : "";
         if (text.length > MAX_TEXT_CHARS || html.length > MAX_HTML_CHARS) return json({ error: "内容长度超出上限，请删减后重试。" }, 400);
+        const curRaw = this.get("text");
+        const cur = curRaw ? JSON.parse(curRaw) : null;
+        if (body && typeof body.baseUpdatedAt === "number" && cur &&
+            body.baseUpdatedAt < (cur.updatedAt || 0) && html !== (cur.html || "")) {
+          return json({ error: "内容已被其他设备更新，为避免覆盖，已为您刷新至最新内容。",
+            conflict: true, textUpdatedAt: cur.updatedAt || 0 }, 409);
+        }
         const updatedAt = Date.now();
         this.put("text", JSON.stringify({ text, html, updatedAt }));
         this.sweepOrphanImages(html);
@@ -500,13 +559,14 @@ class RoomImpl {
         if (kind === "image") {
           if (body.size > MAX_IMAGE_BYTES) return json({ error: "图片大小超出 20 MB 上限，请压缩后重试。" }, 400);
           if (!String(body.type || "").startsWith("image/")) return json({ error: "所选文件不是图片格式，请重新选择。" }, 400);
+          if (String(body.type).includes("svg")) return json({ error: "暂不支持 SVG 图片，请转换为 PNG 或 JPG 后重试。" }, 400);
           if (this.images().length >= MAX_IMAGES) return json({ error: "该房间图片数量已达上限（30 张），请删除部分图片后再添加。" }, 400);
         } else {
           if (body.size > MAX_FILE_BYTES) return json({ error: "文件大小超出 500 MB 上限，无法上传。" }, 400);
           if (this.files().length >= MAX_FILES) return json({ error: "该房间文件数量已达上限（10 个），请删除部分文件后再上传。" }, 400);
         }
         this.sweepStaleUploads();
-        const id = Date.now().toString(36) + randomHex(4);
+        const id = Date.now().toString(36) + randomHex(8);
         const chunks = Math.max(1, Math.ceil(body.size / CHUNK_BYTES));
         this.put("up:" + id, JSON.stringify({
           name: String(body.name).slice(0, 200),
@@ -529,13 +589,32 @@ class RoomImpl {
           const idx = parseInt(url.searchParams.get("i") || "-1", 10);
           if (!(idx >= 0 && idx < up.chunks)) return json({ error: "文件分片序号不正确，上传已终止。" }, 400);
           const buf = new Uint8Array(await request.arrayBuffer());
-          if (buf.length > CHUNK_BYTES + 1024) return json({ error: "文件分片大小超出限制，上传已终止。" }, 400);
+          const expected = Math.min(CHUNK_BYTES, up.size - idx * CHUNK_BYTES);
+          if (buf.length !== Math.max(0, expected) && !(up.size === 0 && buf.length === 0))
+            return json({ error: "文件分片大小不正确，上传已终止，请重新上传。" }, 400);
           this.sql.exec("INSERT OR REPLACE INTO chunks (fid, idx, data) VALUES (?, ?, ?)", fid, idx, buf);
           return json({ ok: true, received: this.chunkCount(fid) });
         }
-        // complete
+        // complete: re-check quota and actual stored bytes here, not
+        // only at creation, so parallel upload sessions cannot bypass
+        // the per-room limits.
         if (this.chunkCount(fid) !== up.chunks) {
           return json({ error: "文件尚未上传完成，请重试。" }, 400);
+        }
+        const sumRows = [...this.sql.exec(
+          "SELECT COALESCE(SUM(length(data)),0) AS n FROM chunks WHERE fid = ?", fid)];
+        const actualBytes = sumRows.length ? sumRows[0].n : 0;
+        if (actualBytes !== up.size) {
+          this.dropChunks(fid); this.del("up:" + fid);
+          return json({ error: "文件数据不完整，上传已终止，请重新上传。" }, 400);
+        }
+        if (up.kind === "image" && this.images().length >= MAX_IMAGES) {
+          this.dropChunks(fid); this.del("up:" + fid);
+          return json({ error: "该房间图片数量已达上限（30 张），请删除部分图片后再添加。" }, 400);
+        }
+        if (up.kind !== "image" && this.files().length >= MAX_FILES) {
+          this.dropChunks(fid); this.del("up:" + fid);
+          return json({ error: "该房间文件数量已达上限（10 个），请删除部分文件后再上传。" }, 400);
         }
         const record = {
           id: fid,
@@ -613,12 +692,13 @@ class RoomImpl {
 
       return json({ error: "抱歉，您访问的服务不存在。" }, 404);
     } catch (e) {
+      console.error("room DO error", path, e && e.stack || e);
       return json({ error: "抱歉，服务器暂时出现异常，请稍后重试。" }, 500);
     }
   }
 }
 
-export { RoomImpl as RoomDO, RoomImpl as RoomDO2, RoomImpl as RoomDO3, RoomImpl as RoomDO4, RoomImpl as RoomDO5, RoomImpl as RoomDO6, RoomImpl as RoomDO7, RoomImpl as RoomDO8 };
+export { RoomImpl as RoomDO, RoomImpl as RoomDO2, RoomImpl as RoomDO3, RoomImpl as RoomDO4, RoomImpl as RoomDO5, RoomImpl as RoomDO6, RoomImpl as RoomDO7, RoomImpl as RoomDO8, RoomImpl as RoomDO9 };
 
 /* ================= Worker front door ================= */
 
@@ -670,8 +750,8 @@ async function seedFromOld(env, code, newStub, source = "v1") {
   // Fast path: check every legacy class in parallel and copy from the
   // newest one that actually holds the room. The old recursive chain
   // (seed v7 from v6 from v5 ...) took tens of seconds on cold DOs.
-  const namespaces = [env.ROOMS7, env.ROOMS6, env.ROOMS5, env.ROOMS4,
-    env.ROOMS3, env.ROOMS2, env.ROOMS];
+  const namespaces = [env.ROOMS8, env.ROOMS7, env.ROOMS6, env.ROOMS5,
+    env.ROOMS4, env.ROOMS3, env.ROOMS2, env.ROOMS];
   const stubs = namespaces.map(ns => ns.get(ns.idFromName(code)));
   const states = await Promise.all(stubs.map(st =>
     st.fetch("https://do/__state").then(r => r.json()).catch(() => null)));
@@ -681,9 +761,10 @@ async function seedFromOld(env, code, newStub, source = "v1") {
   }
   if (!old) {
     // Nothing in any DO: only a pre-DO KV room could still exist.
-    const [kvText, kvFiles] = await Promise.all([
-      env.SHARE.get("text:" + code), env.SHARE.get("files:" + code)]);
-    if (!kvText && !kvFiles) return;
+    const [kvText, kvFiles, kvText2, kvFiles2] = await Promise.all([
+      env.SHARE.get("text:" + code), env.SHARE.get("files:" + code),
+      env.SHARE.get("code:" + code + ":text"), env.SHARE.get("code:" + code + ":files")]);
+    if (!kvText && !kvFiles && !kvText2 && !kvFiles2) return;
     old = await roomStubV2(env, code);
   }
   const wtoken = code + "." + randomHex(24);
@@ -696,40 +777,55 @@ async function seedFromOld(env, code, newStub, source = "v1") {
   if (!roomRes.ok) return;
   const room = await roomRes.json().catch(() => null);
   if (!room) return;
-  const files = [];
-  for (const f of room.files || []) {
-    if (f.src === "kv") {
-      files.push({ record: { ...f, src: "kv" }, chunksB64: null });
-    } else {
-      const fr = await old.fetch("https://do/files/" + f.id, { headers: { "X-Session": wtoken } });
-      if (!fr.ok) continue;
-      const buf = new Uint8Array(await fr.arrayBuffer());
-      const chunksB64 = [];
-      for (let i = 0; i < buf.length; i += 300000) {
-        chunksB64.push(bytesToB64(buf.subarray(i, i + 300000)));
-      }
-      files.push({ record: { ...f, src: "do", enc: "raw" }, chunksB64 });
-    }
-  }
-  const images = [];
-  for (const f of room.images || []) {
-    const fr = await old.fetch("https://do/images/" + f.id, { headers: { "X-Session": wtoken } });
-    if (!fr.ok) continue;
-    const buf = new Uint8Array(await fr.arrayBuffer());
-    const chunksB64 = [];
-    for (let i = 0; i < buf.length; i += 300000) {
-      chunksB64.push(bytesToB64(buf.subarray(i, i + 300000)));
-    }
-    images.push({ record: { ...f, src: "do", enc: "raw" }, chunksB64 });
-  }
+  const files = (room.files || []).map(f => ({
+    record: f.src === "kv" ? { ...f, src: "kv" } : { ...f, src: "do", enc: "raw" },
+    chunksB64: null,
+  }));
+  const images = (room.images || []).map(f => ({
+    record: { ...f, src: "do", enc: "raw" }, chunksB64: null,
+  }));
   const text = room.textUpdatedAt
     ? { text: room.text || "", html: room.html || "", updatedAt: room.textUpdatedAt }
     : null;
   await newStub.fetch("https://do/__seed", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, files, images, passwordRec: room.passwordRec || null, dissolveAt: room.dissolveAt || null, authguard: room.authguard || null }),
+    body: JSON.stringify({ code, text, files, images,
+      passwordRec: room.passwordRec || null,
+      dissolveAt: room.dissolveAt || null, authguard: room.authguard || null }),
   });
+  // Stream each file/image across in 8 MB pieces: buffering a whole
+  // 500 MB file (plus base64) in memory made bridging large rooms fail.
+  const transfer = async (rec, kind) => {
+    if (rec.src === "kv") return;
+    const fr = await old.fetch("https://do/" + kind + "/" + rec.id,
+      { headers: { "X-Session": wtoken } });
+    if (!fr.ok || !fr.body) return;
+    const reader = fr.body.getReader();
+    let buf = new Uint8Array(0), idx = 0;
+    const flush = async (piece) => {
+      await newStub.fetch("https://do/__seed-chunk?fid=" + rec.id + "&i=" + idx, {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: piece,
+      });
+      idx++;
+    };
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const merged = new Uint8Array(buf.length + value.length);
+      merged.set(buf); merged.set(value, buf.length);
+      buf = merged;
+      while (buf.length >= CHUNK_BYTES) {
+        await flush(buf.subarray(0, CHUNK_BYTES));
+        buf = buf.slice(CHUNK_BYTES);
+      }
+    }
+    if (buf.length || idx === 0) await flush(buf);
+  };
+  for (const item of files) await transfer(item.record, "files");
+  for (const item of images) await transfer(item.record, "images");
 }
 
 async function roomStub3(env, code) {
@@ -798,20 +894,27 @@ async function roomStub7(env, code) {
   return stub;
 }
 
-// Current class RoomDO8 (password/dissolve/brute-force guard). Existing
-// DO instances keep running the code they were created under until
-// evicted, so a class bump is how new DO routes reliably reach existing
-// rooms. Sessions do not carry over: each device re-enters once.
+// Current class RoomDO9 (audit fixes 2026-12-13: serialized auth,
+ // PBKDF2, quota re-check at complete, timed-dissolve legacy wipe,
+ // streamed seeding). Existing DO instances keep running the code they
+ // were created under until evicted, so a class bump is how new DO
+ // routes reliably reach existing rooms. Sessions do not carry over:
+ // each device re-enters once.
+const seededFlagCache = new Map(); // code -> expiry ts (isolate-local)
 async function roomStub(env, code) {
-  const stub = env.ROOMS8.get(env.ROOMS8.idFromName(code));
+  const stub = env.ROOMS9.get(env.ROOMS9.idFromName(code));
   try {
-    const flag = await env.SHARE.get("seeded8:" + code);
-    if (!flag) {
-      const st = await stub.fetch("https://do/__state").then(r => r.json()).catch(() => null);
-      if (st && st.empty) await seedFromOld(env, code, stub, "v7");
-      await env.SHARE.put("seeded8:" + code, "1");
+    const cachedUntil = seededFlagCache.get(code) || 0;
+    if (cachedUntil < Date.now()) {
+      const flag = await env.SHARE.get("seeded9:" + code);
+      if (!flag) {
+        const st = await stub.fetch("https://do/__state").then(r => r.json()).catch(() => null);
+        if (st && st.empty) await seedFromOld(env, code, stub, "v8");
+        await env.SHARE.put("seeded9:" + code, "1");
+      }
+      seededFlagCache.set(code, Date.now() + 5 * 60 * 1000);
     }
-  } catch (e) { /* best effort */ }
+  } catch (e) { console.error("seed check failed", code, e); }
   return stub;
 }
 
@@ -821,20 +924,26 @@ async function wipeLegacy(env, code) {
   /* All legacy copies wiped in parallel: sequential cold-DO wipes
      made dissolve take 4-5 seconds. */
   const namespaces = [env.ROOMS, env.ROOMS2, env.ROOMS3, env.ROOMS4,
-    env.ROOMS5, env.ROOMS6, env.ROOMS7];
+    env.ROOMS5, env.ROOMS6, env.ROOMS7, env.ROOMS8];
   const jobs = namespaces.map(ns =>
     ns.get(ns.idFromName(code)).fetch("https://do/__wipe", { method: "POST" })
       .catch(() => null));
   jobs.push((async () => {
-    const list = await env.SHARE.list({ prefix: "file:" + code + ":" });
+    const keys = [];
+    let cursor;
+    do {
+      const list = await env.SHARE.list({ prefix: "file:" + code + ":", cursor });
+      keys.push(...list.keys.map(k => k.name));
+      cursor = list.list_complete ? null : list.cursor;
+    } while (cursor);
     await Promise.all([
-      ...list.keys.map(k => env.SHARE.delete(k.name)),
+      ...keys.map(k => env.SHARE.delete(k)),
       env.SHARE.delete("code:" + code + ":text"),
       env.SHARE.delete("code:" + code + ":files"),
       env.SHARE.delete("text:" + code),
       env.SHARE.delete("files:" + code),
       env.SHARE.put("migrated:" + code, "1"),
-      ...[2,3,4,5,6,7,8].map(n => env.SHARE.put("seeded" + n + ":" + code, "1")),
+      ...[2,3,4,5,6,7,8,9].map(n => env.SHARE.put("seeded" + n + ":" + code, "1")),
     ]);
   })().catch(() => null));
   await Promise.all(jobs);
@@ -854,6 +963,36 @@ async function kvFileResponse(env, code, kvId) {
       ...CORS,
     },
   });
+}
+
+async function roomExists(env, code) {
+  // Once a room is seeded into RoomDO9, only that class can hold it;
+  // checking all 9 classes woke 9 DOs per keystroke-debounce.
+  const flag = await env.SHARE.get("seeded9:" + code).catch(() => null);
+  if (flag) {
+    const st = await env.ROOMS9.get(env.ROOMS9.idFromName(code))
+      .fetch("https://do/__state").then(r => r.json()).catch(() => null);
+    return !!(st && st.claimed);
+  }
+  const namespaces = [env.ROOMS9, env.ROOMS8, env.ROOMS7, env.ROOMS6,
+    env.ROOMS5, env.ROOMS4, env.ROOMS3, env.ROOMS2, env.ROOMS];
+  const checks = await Promise.all([
+    ...namespaces.map(ns => ns.get(ns.idFromName(code))
+      .fetch("https://do/__state").then(r => r.json()).catch(() => null)),
+    env.SHARE.get("text:" + code).then(v => v ? { claimed: true } : null),
+    env.SHARE.get("files:" + code).then(v => v ? { claimed: true } : null),
+    env.SHARE.get("code:" + code + ":text").then(v => v ? { claimed: true } : null),
+    env.SHARE.get("code:" + code + ":files").then(v => v ? { claimed: true } : null),
+  ]);
+  return checks.some(c => c && c.claimed);
+}
+
+function withSafeHeaders(res, cacheControl) {
+  const headers = new Headers(res.headers);
+  headers.set("Content-Security-Policy", "sandbox");
+  headers.set("X-Content-Type-Options", "nosniff");
+  if (cacheControl) headers.set("Cache-Control", cacheControl);
+  return new Response(res.body, { status: res.status, headers });
 }
 
 export default {
@@ -906,15 +1045,7 @@ export default {
         const body = await request.json().catch(() => null);
         const code = normalizeCode(body && body.code);
         if (!code) return json({ error: "房间号为 5 位字母或数字，请完整输入。" }, 400);
-        const namespaces = [env.ROOMS8, env.ROOMS7, env.ROOMS6, env.ROOMS5,
-          env.ROOMS4, env.ROOMS3, env.ROOMS2, env.ROOMS];
-        const checks = await Promise.all([
-          ...namespaces.map(ns => ns.get(ns.idFromName(code))
-            .fetch("https://do/__state").then(r => r.json()).catch(() => null)),
-          env.SHARE.get("text:" + code).then(v => v ? { claimed: true } : null),
-          env.SHARE.get("files:" + code).then(v => v ? { claimed: true } : null),
-        ]);
-        return json({ ok: true, exists: checks.some(c => c && c.claimed) });
+        return json({ ok: true, exists: await roomExists(env, code) });
       }
 
       if (path === "/api/random-code" && request.method === "POST") {
@@ -923,15 +1054,7 @@ export default {
           const arr = new Uint8Array(5);
           crypto.getRandomValues(arr);
           const code = [...arr].map(b => alphabet[b % alphabet.length]).join("");
-          const namespaces = [env.ROOMS8, env.ROOMS7, env.ROOMS6, env.ROOMS5,
-            env.ROOMS4, env.ROOMS3, env.ROOMS2, env.ROOMS];
-          const checks = await Promise.all([
-            ...namespaces.map(ns => ns.get(ns.idFromName(code))
-              .fetch("https://do/__state").then(r => r.json()).catch(() => null)),
-            env.SHARE.get("text:" + code).then(v => v ? { claimed: true } : null),
-            env.SHARE.get("files:" + code).then(v => v ? { claimed: true } : null),
-          ]);
-          if (!checks.some(c => c && c.claimed)) return json({ ok: true, code });
+          if (!await roomExists(env, code)) return json({ ok: true, code });
         }
         return json({ error: "抱歉，房间号生成失败，请稍后重试。" }, 500);
       }
@@ -949,7 +1072,7 @@ export default {
           if (data && data.redirect === "kv") return await kvFileResponse(env, code, data.kvId);
           return json(data || { error: "抱歉，操作失败，请稍后重试。" }, r.status);
         }
-        return r;
+        return withSafeHeaders(r, "private, max-age=86400");
       }
 
       // Auth: the room code travels inside the token.
@@ -965,9 +1088,16 @@ export default {
       // done server-side so the client makes one round trip instead
       // of three (each extra trip hurt badly on slow links).
       if (path === "/api/images/upload" && request.method === "POST") {
-        const name = decodeURIComponent(request.headers.get("X-Name") || "image");
+        let name = "image";
+        try { name = decodeURIComponent(request.headers.get("X-Name") || "image"); }
+        catch (e) { /* malformed encoding: keep default name */ }
         const type = request.headers.get("X-Type") || "application/octet-stream";
+        const declared = parseInt(request.headers.get("Content-Length") || "0", 10);
+        if (declared > MAX_IMAGE_BYTES)
+          return json({ error: "图片大小超出 20 MB 上限，请压缩后重试。" }, 400);
         const buf = new Uint8Array(await request.arrayBuffer());
+        if (buf.length > MAX_IMAGE_BYTES)
+          return json({ error: "图片大小超出 20 MB 上限，请压缩后重试。" }, 400);
         const createdRes = await stub.fetch("https://do/uploads", {
           method: "POST",
           headers: { ...sess, "Content-Type": "application/json" },
@@ -1056,11 +1186,14 @@ export default {
       if (upMatch && request.method === "POST") {
         if (upMatch[2] === "chunk") {
           const idx = url.searchParams.get("i") || "0";
-          const buf = await request.arrayBuffer();
+          const declared = parseInt(request.headers.get("Content-Length") || "0", 10);
+          if (declared > CHUNK_BYTES + 1024)
+            return json({ error: "文件分片大小超出限制，上传已终止。" }, 400);
           const r = await stub.fetch("https://do/uploads/" + upMatch[1] + "/chunk?i=" + encodeURIComponent(idx), {
             method: "POST",
             headers: { ...sess, "Content-Type": "application/octet-stream" },
-            body: buf,
+            body: request.body,
+            duplex: "half",
           });
           const data = await r.json().catch(() => null);
           return json(data || { error: "抱歉，操作失败，请稍后重试。" }, r.status);
@@ -1096,7 +1229,8 @@ export default {
           const data = await r.json().catch(() => null);
           return json(data || { error: "抱歉，操作失败，请稍后重试。" }, r.status);
         }
-        return r;
+        // Image ids are immutable, so the browser may cache them hard.
+        return withSafeHeaders(r, "private, max-age=604800, immutable");
       }
 
       const imGrantMatch = path.match(/^\/api\/images\/([A-Za-z0-9]+)\/grant$/);
@@ -1144,6 +1278,7 @@ export default {
 
       return json({ error: "抱歉，您访问的服务不存在。" }, 404);
     } catch (e) {
+      console.error("front door error", path, e && e.stack || e);
       return json({ error: "抱歉，服务器暂时出现异常，请稍后重试。" }, 500);
     }
   },

@@ -49,11 +49,17 @@ def main():
 
     # KV namespace (reuse if it already exists)
     ns_id = None
-    listing = call("GET", f"/client/v4/accounts/{acct}/storage/kv/namespaces?per_page=100")
-    for ns in listing.get("result", []):
-        if ns.get("title") == "woni-share":
-            ns_id = ns["id"]
+    page = 1
+    while not ns_id:
+        listing = call("GET", f"/client/v4/accounts/{acct}/storage/kv/namespaces?per_page=100&page={page}")
+        result = listing.get("result", [])
+        for ns in result:
+            if ns.get("title") == "woni-share":
+                ns_id = ns["id"]
+                break
+        if len(result) < 100:
             break
+        page += 1
     if not ns_id:
         created = call("POST", f"/client/v4/accounts/{acct}/storage/kv/namespaces", {"title": "woni-share"})
         ns_id = created["result"]["id"]
@@ -65,7 +71,10 @@ def main():
     import os, secrets as _secrets
     key_path = os.path.join(HERE, "admin-key.env")
     if os.path.exists(key_path):
-        admin_key = open(key_path).read().strip().split("=", 1)[1]
+        raw_key = open(key_path).read().strip()
+        if "=" not in raw_key or not raw_key.split("=", 1)[1]:
+            raise SystemExit("admin-key.env 格式异常，已中止部署")
+        admin_key = raw_key.split("=", 1)[1]
     else:
         admin_key = _secrets.token_hex(32)
         with open(key_path, "w") as f:
@@ -84,6 +93,7 @@ def main():
             {"type": "durable_object_namespace", "name": "ROOMS6", "class_name": "RoomDO6"},
             {"type": "durable_object_namespace", "name": "ROOMS7", "class_name": "RoomDO7"},
             {"type": "durable_object_namespace", "name": "ROOMS8", "class_name": "RoomDO8"},
+            {"type": "durable_object_namespace", "name": "ROOMS9", "class_name": "RoomDO9"},
             {"type": "secret_text", "name": "ADMIN_KEY", "text": admin_key},
         ],
     }
@@ -104,11 +114,17 @@ def main():
 
     # First deploy of a class needs its SQLite migration; once the class
     # exists, sending it again is rejected, so fall back to a plain upload.
+    CURRENT_DO_CLASS = "RoomDO9"  # keep in sync with worker.js exports
     try:
-        up = upload({**base_metadata, "migrations": {"new_sqlite_classes": ["RoomDO8"]}})
+        up = upload({**base_metadata, "migrations": {"new_sqlite_classes": [CURRENT_DO_CLASS]}})
         print("worker uploaded (with DO migration):", up.get("success"))
     except SystemExit as e:
-        print("upload with migration failed, retrying without:", str(e)[:200])
+        # Only the "class already exists" case may fall back; auth or
+        # syntax errors must surface, not be masked by a second upload.
+        msg = str(e).lower()
+        if "already" not in msg and "migration" not in msg and "class" not in msg:
+            raise
+        print("migration already applied, retrying without:", str(e)[:200])
         up = upload(base_metadata)
         print("worker uploaded (no migration):", up.get("success"))
 
@@ -133,6 +149,18 @@ def main():
         sub = made["result"]["subdomain"]
     print("workers.dev subdomain:", sub)
     print("API_BASE=https://woni-share-api." + sub + ".workers.dev")
+    # Post-deploy self-check
+    import time
+    for attempt in range(6):
+        try:
+            req = urllib.request.Request(
+                "https://woni-share-api." + sub + ".workers.dev/api/ping")
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                print("ping check:", resp.status, resp.read()[:60])
+            break
+        except Exception as e:
+            print("ping attempt", attempt + 1, "failed:", e)
+            time.sleep(5)
 
 
 if __name__ == "__main__":

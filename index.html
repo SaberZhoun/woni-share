@@ -528,9 +528,12 @@ async function rawFetch(path, opts){
   /* Timeout + one retry on the other domain: a hanging connection
      must never leave the UI spinning forever. Default 20s; large
      file chunks pass a longer timeout via opts.timeoutMs. */
-  const timeoutMs = (opts && opts.timeoutMs) || 20000;
+  const timeoutMs = (opts && opts.timeoutMs) || 12000;
   const cleanOpts = Object.assign({}, opts);
   delete cleanOpts.timeoutMs;
+  const idempotent = !cleanOpts.method || cleanOpts.method === "GET"
+    || (opts && opts.idempotent);
+  delete cleanOpts.idempotent;
   async function attempt(base){
     const ctrl = new AbortController();
     /* Timer stays armed after headers arrive: a connection that stalls
@@ -541,6 +544,12 @@ async function rawFetch(path, opts){
   }
   try{ return await attempt(API_BASE); }
   catch(e){
+    /* A timed-out POST may already have taken effect server-side;
+       blindly resending it to the other domain can double-apply
+       (password change, dissolve, join). Only idempotent requests
+       retry automatically. */
+    if (!idempotent)
+      throw new Error("网络连接异常，操作未完成，请检查网络后重试。");
     const other = API_BASE === API_PRIMARY ? API_FALLBACK : API_PRIMARY;
     API_BASE = other;
     try{ localStorage.setItem("woniShare:apiBase",
@@ -552,6 +561,9 @@ async function rawFetch(path, opts){
   }
 }
 const SESSION_KEY = "woniShareSession";
+function safeGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function safeSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+function safeDel(k){ try{ localStorage.removeItem(k); }catch(e){} }
 const MAX_FILE = 500 * 1024 * 1024;
 const MAX_FILES = 10;
 const SVG_DL = '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg>';
@@ -571,35 +583,60 @@ function fmtSize(n){
 }
 function fmtTime(ts){
   const d = new Date(ts);
-  return (d.getMonth()+1) + "月" + d.getDate() + "日 " + String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
+  const year = d.getFullYear() === new Date().getFullYear() ? "" : d.getFullYear() + "年";
+  return year + (d.getMonth()+1) + "月" + d.getDate() + "日 " + String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
 }
 function getSession(){
   try{
-    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    const s = JSON.parse(safeGet(SESSION_KEY) || "null");
     if (s && s.token && s.expiresAt > Date.now()) return s;
   }catch(e){}
   return null;
 }
-function setSession(s){ localStorage.setItem(SESSION_KEY, JSON.stringify(s)); }
-function clearSession(){ localStorage.removeItem(SESSION_KEY); }
+function setSession(s){ safeSet(SESSION_KEY, JSON.stringify(s)); }
+function clearSession(){ safeDel(SESSION_KEY); }
 
 let confirmResolve = null;
+const confirmQueue = [];
 function askConfirm(msg, okText){
   return new Promise(resolve => {
-    $("confirmMsg").textContent = msg;
-    $("confirmOk").textContent = okText || "确认";
-    $("confirmOverlay").classList.add("show");
-    confirmResolve = resolve;
+    confirmQueue.push({msg, okText, resolve});
+    if (!confirmResolve) showNextConfirm();
   });
+}
+function showNextConfirm(){
+  const item = confirmQueue.shift();
+  if (!item) return;
+  $("confirmMsg").textContent = item.msg;
+  $("confirmOk").textContent = item.okText || "确认";
+  $("confirmOverlay").classList.add("show");
+  confirmResolve = item.resolve;
 }
 function closeConfirm(answer){
   $("confirmOverlay").classList.remove("show");
-  if (confirmResolve) confirmResolve(answer);
+  const resolve = confirmResolve;
   confirmResolve = null;
+  if (resolve) resolve(answer);
+  showNextConfirm();
 }
 $("confirmOk").addEventListener("click", () => closeConfirm(true));
 $("confirmCancel").addEventListener("click", () => closeConfirm(false));
 
+function friendlyNetError(e){
+  if (e && (e.name === "AbortError" || e.name === "TypeError"))
+    return new Error("网络连接异常，操作未完成，请检查网络后重试。");
+  return e;
+}
+let unauthorizedHandled = false;
+function handleUnauthorized(msg){
+  if (unauthorizedHandled) return;
+  unauthorizedHandled = true;
+  clearSession();
+  stopPoll();
+  /* Keep the editor content: unsaved edits must not vanish because a
+     session expired. Re-entering the room reloads server content. */
+  showJoin(msg || "您的登录状态已过期，请重新输入房间号和密码。", true);
+}
 async function api(path, opts = {}){
   const s = getSession();
   const headers = Object.assign({}, opts.headers || {});
@@ -608,25 +645,34 @@ async function api(path, opts = {}){
     headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(opts.body);
   }
-  const res = await rawFetch(path, Object.assign({}, opts, {headers}));
+  let res;
+  try{ res = await rawFetch(path, Object.assign({}, opts, {headers})); }
+  catch(e){ throw friendlyNetError(e); }
   let data = null;
-  try{ data = await res.clone().json(); }catch(e){}
+  try{ data = await res.clone().json(); }catch(e){
+    if (e && e.name === "AbortError") throw friendlyNetError(e);
+  }
   if (res.status === 401){
-    clearSession();
-    showJoin(data && data.error ? data.error : "您的登录状态已过期，请重新输入房间号和密码。");
+    handleUnauthorized(data && data.error);
     throw new Error("unauthorized");
   }
-  if (!res.ok) throw new Error((data && data.error) || ("抱歉，操作失败（错误代码 " + res.status + "），请稍后重试。"));
+  if (!res.ok){
+    const err = new Error((data && data.error) || ("抱歉，操作失败（错误代码 " + res.status + "），请稍后重试。"));
+    err.status = res.status;
+    err.conflict = !!(data && data.conflict);
+    throw err;
+  }
   return data;
 }
 async function authedFetch(path, opts = {}){
   const s = getSession();
   const headers = Object.assign({}, opts.headers || {});
   if (s) headers["Authorization"] = "Bearer " + s.token;
-  const res = await rawFetch(path, Object.assign({}, opts, {headers}));
+  let res;
+  try{ res = await rawFetch(path, Object.assign({}, opts, {headers})); }
+  catch(e){ throw friendlyNetError(e); }
   if (res.status === 401){
-    clearSession();
-    showJoin("您的登录状态已过期，请重新输入房间号和密码。");
+    handleUnauthorized(null);
     throw new Error("unauthorized");
   }
   return res;
@@ -639,7 +685,8 @@ function resetRoomState(){
   lastSyncedHtml = ""; lastTextUpdatedAt = 0; textDirty = false;
   updateDissolveBanner(null);
 }
-function showJoin(msg){
+function showJoin(msg, keepContent){
+  unauthorizedHandled = keepContent ? unauthorizedHandled : false;
   if (typeof fetchRandomCode === "function" && !randomCodeValue) fetchRandomCode();
   $("roomView").style.display = "none";
   $("roomMeta").style.display = "none";
@@ -647,7 +694,7 @@ function showJoin(msg){
   const e = $("joinError");
   if (msg){ e.textContent = msg; e.style.display = "block"; } else { e.style.display = "none"; }
   stopPoll();
-  resetRoomState();
+  if (!keepContent) resetRoomState();
   normalizeCodeInput();
 }
 function showRoom(){
@@ -705,7 +752,10 @@ function normalizeCodeInput(){
         joinRoomExists = !!(data && data.exists);
       }catch(e){
         if (seq !== joinCheckSeq) return;
-        joinRoomExists = true; /* fall back to plain entry on check failure */
+        /* Do not guess: guessing "exists" would let a new room be
+           created without the confirm-password step. */
+        joinRoomExists = null;
+        joinError("网络连接异常，暂时无法确认该房间是否存在，请稍后重试。");
       }
       updateJoinForm();
     }, 350);
@@ -728,7 +778,9 @@ async function doJoin(code, password, mode, btn, btnText){
       body: JSON.stringify({code, password, mode})
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error((data && data.error) || "抱歉，进入房间失败，请稍后重试。");
+    if (!res.ok || !data || !data.token)
+      throw new Error((data && data.error) || "抱歉，进入房间失败，请稍后重试。");
+    unauthorizedHandled = false;
     setSession({token:data.token, code:data.code, expiresAt:data.expiresAt});
     showRoom();
     await loadRoom(true);
@@ -736,10 +788,9 @@ async function doJoin(code, password, mode, btn, btnText){
     return true;
   }catch(err){
     joinError(err.message);
-    return false;
-  }finally{
     btn.disabled = false; btn.textContent = btnText;
     normalizeCodeInput(); validateRandom();
+    return false;
   }
 }
 $("joinForm").addEventListener("submit", ev => {
@@ -774,7 +825,7 @@ async function fetchRandomCode(){
   try{
     const res = await rawFetch("/api/random-code", {method:"POST"});
     const data = await res.json().catch(() => null);
-    if (!res.ok || !data.code) throw new Error((data && data.error) || "抱歉，房间号生成失败，请稍后重试。");
+    if (!res.ok || !data || !data.code) throw new Error((data && data.error) || "抱歉，房间号生成失败，请稍后重试。");
     randomCodeValue = data.code;
     $("randomCode").textContent = data.code;
   }catch(err){ joinError(err.message); }
@@ -847,6 +898,8 @@ $("pwModalOk").addEventListener("click", async () => {
     const problem = await pwModalSubmit(values);
     if (problem){ pwModalShowError(problem.field, problem.message); return; }
     closePwModal(values);
+  } catch(e){
+    pwModalShowError(null, e.message || "抱歉，操作失败，请稍后重试。");
   } finally { $("pwModalOk").disabled = false; }
 });
 
@@ -1004,7 +1057,7 @@ const filesPanel = $("filesPanel"), filesHead = $("filesHead");
 function filesPrefKey(){ const s = getSession(); return "woniShare:filesPref:" + (s ? s.code : ""); }
 function filesLastKey(){ const s = getSession(); return "woniShare:filesLast:" + (s ? s.code : ""); }
 function getFilesPref(){
-  const p = localStorage.getItem(filesPrefKey());
+  const p = safeGet(filesPrefKey());
   return ["closed","open","remember"].includes(p) ? p : "closed";
 }
 function setFilesOpen(open, rememberLast = true){
@@ -1012,19 +1065,19 @@ function setFilesOpen(open, rememberLast = true){
   filesHead.setAttribute("aria-expanded", String(open));
   $("expandLabel").textContent = open ? "收起" : "展开";
   $("filesHint").textContent = open ? "点击收起文件窗口" : "点击展开，查看全部共享文件";
-  if (rememberLast && getSession()) localStorage.setItem(filesLastKey(), open ? "1" : "0");
+  if (rememberLast && getSession()) safeSet(filesLastKey(), open ? "1" : "0");
 }
 function applyFilesEntryPreference(){
   const pref = getFilesPref();
   if (pref === "open") setFilesOpen(true, false);
-  else if (pref === "remember") setFilesOpen(localStorage.getItem(filesLastKey()) === "1", false);
+  else if (pref === "remember") setFilesOpen(safeGet(filesLastKey()) === "1", false);
   else setFilesOpen(false, false);
   document.querySelectorAll("[data-pref]").forEach(b =>
     b.setAttribute("aria-checked", String(b.dataset.pref === pref)));
 }
 filesHead.addEventListener("click", () => setFilesOpen(!filesPanel.classList.contains("open")));
 document.querySelectorAll("[data-pref]").forEach(b => b.addEventListener("click", () => {
-  localStorage.setItem(filesPrefKey(), b.dataset.pref);
+  safeSet(filesPrefKey(), b.dataset.pref);
   applyFilesEntryPreference();
   /* applyFilesEntryPreference re-applies open/closed immediately, which
      would fight the user who is looking at the setting; restore the
@@ -1064,7 +1117,14 @@ function cleanNode(node){
       return;
     }
     if (child.classList && child.classList.contains("img-uploading")) return;
-    if ((tag === "P" || tag === "DIV") && !child.textContent.trim() && !child.querySelector("img")) return;
+    if ((tag === "P" || tag === "DIV") && !child.textContent.trim() && !child.querySelector("img")){
+      /* Keep one empty paragraph: blank lines the user typed are
+         content, not noise. DIV normalizes to P. */
+      const p = document.createElement("p");
+      p.innerHTML = "<br>";
+      frag.appendChild(p);
+      return;
+    }
     const el = document.createElement(tag.toLowerCase());
     if (tag === "A"){
       const href = child.getAttribute("href") || "";
@@ -1090,16 +1150,30 @@ function cleanNode(node){
   });
   return frag;
 }
+function collapseEmptyRuns(holder){
+  let run = 0;
+  [...holder.children].forEach(el => {
+    const empty = el.tagName === "P" && !el.textContent.trim() && !el.querySelector("img");
+    run = empty ? run + 1 : 0;
+    if (run > 2) el.remove();
+  });
+  return holder;
+}
 function sanitizeHtml(html){
   const doc = new DOMParser().parseFromString(html || "", "text/html");
   const holder = document.createElement("div");
   holder.appendChild(cleanNode(doc.body));
-  return holder.innerHTML;
+  return collapseEmptyRuns(holder).innerHTML;
 }
 function serializeEditor(){
   const holder = document.createElement("div");
   holder.appendChild(cleanNode(editor));
-  return holder.innerHTML;
+  return collapseEmptyRuns(holder).innerHTML;
+}
+function editorPlainText(){
+  const clone = editor.cloneNode(true);
+  clone.querySelectorAll(".img-uploading").forEach(n => n.remove());
+  return clone.innerText.replace(/\n{3,}/g, "\n\n").trim();
 }
 /* Every image gets its own line, with an empty guard paragraph wherever
    there would otherwise be nowhere to click and type (above the first
@@ -1144,17 +1218,36 @@ function plainTextToHtml(text){
     "<p>" + esc(p).replace(/\n/g, "<br>") + "</p>").join("");
 }
 function refreshEmptyState(){
-  const empty = !editor.innerText.trim() && !editor.querySelector("img,.img-uploading");
+  const empty = !editor.textContent.replace(/\u200B/g, "").trim()
+    && !editor.querySelector("img,.img-uploading");
   editor.classList.toggle("is-empty", empty);
 }
 
-/* image blob cache: id -> object URL / data URL */
+/* image blob cache: id -> object URL / data URL (capped, revoked) */
 const imgUrlCache = new Map();
 const imgDataCache = new Map();
+const imgBlobCache = new Map();
+const imgInflight = new Map();
+function cacheSet(map, id, value, onEvict){
+  map.set(id, value);
+  while (map.size > 40){
+    const oldest = map.keys().next().value;
+    if (onEvict) onEvict(map.get(oldest));
+    map.delete(oldest);
+  }
+}
 async function fetchImageBlob(id){
-  const res = await authedFetch("/api/images/" + encodeURIComponent(id), {timeoutMs: 120000});
-  if (!res.ok) throw new Error("图片加载失败，请刷新页面后重试。");
-  return await res.blob();
+  if (imgBlobCache.has(id)) return imgBlobCache.get(id);
+  if (imgInflight.has(id)) return imgInflight.get(id);
+  const p = (async () => {
+    const res = await authedFetch("/api/images/" + encodeURIComponent(id), {timeoutMs: 120000});
+    if (!res.ok) throw new Error("图片加载失败，请刷新页面后重试。");
+    const blob = await res.blob();
+    cacheSet(imgBlobCache, id, blob);
+    return blob;
+  })();
+  imgInflight.set(id, p);
+  try{ return await p; }finally{ imgInflight.delete(id); }
 }
 async function resolveImages(root){
   const imgs = [...root.querySelectorAll("img[data-img]")];
@@ -1164,7 +1257,7 @@ async function resolveImages(root){
     try{
       const blob = await fetchImageBlob(id);
       const url = URL.createObjectURL(blob);
-      imgUrlCache.set(id, url);
+      cacheSet(imgUrlCache, id, url, u => URL.revokeObjectURL(u));
       img.src = url;
     }catch(e){
       img.alt = (img.alt || "图片") + "（加载失败）";
@@ -1180,7 +1273,7 @@ async function imageDataUrl(id){
     r.onerror = reject;
     r.readAsDataURL(blob);
   });
-  imgDataCache.set(id, dataUrl);
+  cacheSet(imgDataCache, id, dataUrl);
   return dataUrl;
 }
 
@@ -1211,26 +1304,36 @@ function restoreSelectionTextOffset(offset){
     remaining -= node.textContent.length;
   }
 }
+let loadInFlight = false, lastLoadErrorAt = 0, uploadingCount = 0;
 async function loadRoom(first){
+  if (loadInFlight) return;
+  loadInFlight = true;
   try{
     const data = await api("/api/room");
-    const remoteHtml = data.html ? sanitizeHtml(data.html) : plainTextToHtml(data.text || "");
     const remoteTs = data.textUpdatedAt || 0;
-    if (!textDirty && remoteHtml !== lastSyncedHtml){
-      const offset = document.activeElement === editor ? selectionTextOffset() : null;
-      editor.innerHTML = remoteHtml;
-      normalizeImages();
-      lastSyncedHtml = remoteHtml;
-      refreshEmptyState();
-      resolveImages(editor);
-      restoreSelectionTextOffset(offset);
+    const changed = remoteTs !== lastTextUpdatedAt || !lastSyncedHtml;
+    if (!textDirty && uploadingCount === 0 && changed){
+      const remoteHtml = data.html ? sanitizeHtml(data.html) : plainTextToHtml(data.text || "");
+      if (remoteHtml !== lastSyncedHtml){
+        const offset = document.activeElement === editor ? selectionTextOffset() : null;
+        editor.innerHTML = remoteHtml;
+        normalizeImages();
+        lastSyncedHtml = remoteHtml;
+        resolveImages(editor);
+        restoreSelectionTextOffset(offset);
+      }
     }
-    lastTextUpdatedAt = remoteTs;
+    lastTextUpdatedAt = Math.max(lastTextUpdatedAt, remoteTs);
     refreshEmptyState();
     updateDissolveBanner(data.dissolveAt || null);
     renderFiles(data.files || []);
     if (!first) toast("内容已刷新。");
-  }catch(e){ if (e.message !== "unauthorized") toast(e.message); }
+  }catch(e){
+    if (e.message !== "unauthorized" && Date.now() - lastLoadErrorAt > 30000){
+      lastLoadErrorAt = Date.now();
+      toast(e.message);
+    }
+  }finally{ loadInFlight = false; }
 }
 let saveTimer = null;
 function markDirty(){
@@ -1263,22 +1366,63 @@ editor.addEventListener("input", () => {
 editor.addEventListener("cut", () => setTimeout(() => {
   if (normalizeEmptyEditor()) markDirty();
 }, 0));
+let saveSeq = 0, saveRetryTimer = null;
 async function saveContent(){
+  const seq = ++saveSeq;
   const html = serializeEditor();
-  const text = editor.innerText.replace(/\n{3,}/g, "\n\n").trim();
+  const text = editorPlainText();
   const s = $("saveState");
   s.textContent = "保存中…";
   try{
-    const data = await api("/api/text", {method:"PUT", body:{text, html}});
-    textDirty = false;
+    const data = await api("/api/text", {method:"PUT",
+      body:{text, html, baseUpdatedAt: lastTextUpdatedAt}});
+    if (seq !== saveSeq) return true; /* a newer save superseded this one */
     lastSyncedHtml = html;
     lastTextUpdatedAt = data.textUpdatedAt || Date.now();
-    s.textContent = "已保存"; s.className = "save-state ok";
+    if (serializeEditor() === html){
+      textDirty = false;
+      s.textContent = "已保存"; s.className = "save-state ok";
+    }else{
+      /* Typed more while saving: save again shortly. */
+      markDirty();
+    }
+    return true;
   }catch(e){
-    s.textContent = "保存失败，请检查网络后重试";
-    if (e.message !== "unauthorized") toast(e.message);
+    if (seq !== saveSeq) return false;
+    if (e.conflict){
+      textDirty = false;
+      lastTextUpdatedAt = 0; lastSyncedHtml = "";
+      toast(e.message);
+      loadRoom(true);
+      return false;
+    }
+    s.textContent = "保存失败，正在重试…";
+    if (e.message !== "unauthorized"){
+      clearTimeout(saveRetryTimer);
+      saveRetryTimer = setTimeout(saveContent, 5000);
+    }
+    return false;
   }
 }
+/* Flush pending edits when the page is hidden/closed. */
+function flushSaveKeepalive(){
+  if (!textDirty) return;
+  const s = getSession();
+  if (!s) return;
+  try{
+    fetch(API_BASE + "/api/text", {
+      method: "PUT", keepalive: true,
+      headers: {"Content-Type": "application/json",
+        "Authorization": "Bearer " + s.token},
+      body: JSON.stringify({text: editorPlainText(), html: serializeEditor(),
+        baseUpdatedAt: lastTextUpdatedAt}),
+    }).catch(() => {});
+  }catch(e){}
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) flushSaveKeepalive();
+});
+window.addEventListener("pagehide", flushSaveKeepalive);
 
 /* ===== toolbar ===== */
 function exec(cmd, val){ editor.focus(); document.execCommand(cmd, false, val || null); markDirty(); }
@@ -1411,30 +1555,43 @@ editor.addEventListener("keydown", e => {
    that format (bold, italic, lists, heading, quote, ...). */
 const FORMAT_TAGS = {bold:["B","STRONG"], italic:["I","EM"],
   underline:["U"], strikeThrough:["S","STRIKE"]};
-function selectionHasFormat(cmd){
+function selectionFormats(){
+  /* One walk decides all inline formats: a format counts only when every
+     non-empty text node in the selection carries it (zero-width
+     anchors from selection formatting are ignored). */
+  const result = {bold:false, italic:false, underline:false, strikeThrough:false};
   const sel = getSelection();
-  if (!sel.rangeCount) return false;
-  const tags = FORMAT_TAGS[cmd] || [];
+  if (!sel.rangeCount || sel.isCollapsed) return result;
   const range = sel.getRangeAt(0);
-  if (sel.isCollapsed){
-    try{ return document.queryCommandState(cmd); }catch(e){ return false; }
-  }
-  /* Every non-empty text node in the selection must carry the format
-     (zero-width anchors from selection formatting are ignored). */
+  const state = {bold:true, italic:true, underline:true, strikeThrough:true};
+  let seen = false;
   const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-  let seen = false, node;
+  let node;
   while ((node = walker.nextNode())){
     if (!range.intersectsNode(node)) continue;
     if (!node.textContent.replace(/\u200B/g, "").trim()) continue;
     seen = true;
-    let el = node.parentElement, found = false;
+    const found = {bold:false, italic:false, underline:false, strikeThrough:false};
+    let el = node.parentElement;
     while (el && el !== editor){
-      if (tags.includes(el.tagName)){ found = true; break; }
+      for (const cmd of INLINE_CMDS)
+        if (FORMAT_TAGS[cmd].includes(el.tagName)) found[cmd] = true;
       el = el.parentElement;
     }
-    if (!found) return false;
+    for (const cmd of INLINE_CMDS) if (!found[cmd]) state[cmd] = false;
+    if (!INLINE_CMDS.some(c => state[c])) break;
   }
-  return seen;
+  if (!seen) return result;
+  return state;
+}
+const toolbarBtns = [...document.querySelectorAll("[data-cmd]")];
+let toolbarRaf = 0;
+function scheduleToolbarUpdate(){
+  if (toolbarRaf) return;
+  toolbarRaf = requestAnimationFrame(() => {
+    toolbarRaf = 0;
+    updateToolbarState();
+  });
 }
 function updateToolbarState(){
   const sel = getSelection();
@@ -1442,11 +1599,12 @@ function updateToolbarState(){
      sitting after formatted text must not light the buttons. */
   const inEditor = sel.rangeCount && !sel.isCollapsed
     && editor.contains(sel.anchorNode);
-  document.querySelectorAll("[data-cmd]").forEach(b => {
+  const formats = inEditor ? selectionFormats() : null;
+  toolbarBtns.forEach(b => {
     const cmd = b.dataset.cmd;
     let on = false;
     if (inEditor && INLINE_CMDS.includes(cmd)){
-      on = selectionHasFormat(cmd);
+      on = formats[cmd];
     } else if (inEditor && ["insertUnorderedList","insertOrderedList"].includes(cmd)){
       try{ on = document.queryCommandState(cmd); }catch(e){}
     }
@@ -1466,10 +1624,10 @@ let savedRange = null;
 document.addEventListener("selectionchange", () => {
   const sel = getSelection();
   if (sel.rangeCount && editor.contains(sel.anchorNode)) savedRange = sel.getRangeAt(0).cloneRange();
-  updateToolbarState();
+  scheduleToolbarUpdate();
 });
-editor.addEventListener("keyup", updateToolbarState);
-editor.addEventListener("mouseup", updateToolbarState);
+editor.addEventListener("keyup", scheduleToolbarUpdate);
+editor.addEventListener("mouseup", scheduleToolbarUpdate);
 function insertNodeAtCaret(node){
   editor.focus();
   const sel = getSelection();
@@ -1493,13 +1651,16 @@ async function compressImage(file){
   if (file.type === "image/gif" || file.size < 300 * 1024) return file;
   try{
     const bmp = await createImageBitmap(file);
-    const MAX_W = 1920;
-    if (bmp.width <= MAX_W && file.size < 1024 * 1024) return file;
-    const scale = Math.min(1, MAX_W / bmp.width);
+    const MAX_W = 1920, MAX_PIXELS = 8000000;
+    if (bmp.width <= MAX_W && bmp.width * bmp.height <= MAX_PIXELS
+        && file.size < 1024 * 1024){ bmp.close && bmp.close(); return file; }
+    const scale = Math.min(1, MAX_W / bmp.width,
+      Math.sqrt(MAX_PIXELS / (bmp.width * bmp.height)));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bmp.width * scale);
     canvas.height = Math.round(bmp.height * scale);
     canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    if (bmp.close) bmp.close();
     /* PNG/JPEG, not WebP: Word/Teams drop WebP when pasting copied content */
     let blob = await new Promise(r => canvas.toBlob(r, "image/png"));
     let ext = ".png", type = "image/png";
@@ -1515,8 +1676,10 @@ async function compressImage(file){
   }catch(e){ return file; }
 }
 function withDeadline(promise, ms, fallback){
+  let timer;
   return Promise.race([promise,
-    new Promise(r => setTimeout(() => r(fallback), ms))]);
+    new Promise(r => { timer = setTimeout(() => r(fallback), ms); })])
+    .finally(() => clearTimeout(timer));
 }
 function xhrUploadImage(file, base, onProgress){
   return new Promise((resolve, reject) => {
@@ -1598,8 +1761,28 @@ async function uploadBlob(file, kind, onProgress){
   const done = await api("/api/uploads/" + created.fileId + "/complete", {method:"POST"});
   return done.file;
 }
+const uploadQueue = [];
+let activeUploads = 0;
+function queueImageInsert(rawFile, existingPlaceholder){
+  uploadQueue.push([rawFile, existingPlaceholder]);
+  pumpUploadQueue();
+}
+function pumpUploadQueue(){
+  while (activeUploads < 3 && uploadQueue.length){
+    const [file, ph] = uploadQueue.shift();
+    activeUploads++;
+    insertImageFile(file, ph).finally(() => { activeUploads--; pumpUploadQueue(); });
+  }
+}
 async function insertImageFile(rawFile, existingPlaceholder){
   if (!rawFile || !rawFile.type.startsWith("image/")) return;
+  if (rawFile.size > 20 * 1024 * 1024){
+    toast("图片大小超出 20 MB 上限，请压缩后重试。"); return;
+  }
+  if (/heic|heif/i.test(rawFile.type)){
+    toast("暂不支持 HEIC 图片，请转换为 JPG 后重试。"); return;
+  }
+  uploadingCount++;
   const placeholder = existingPlaceholder || document.createElement("span");
   placeholder.className = "img-uploading";
   placeholder.contentEditable = "false";
@@ -1622,15 +1805,19 @@ async function insertImageFile(rawFile, existingPlaceholder){
     img.setAttribute("data-img", record.id);
     img.alt = rawFile.name || "图片";
     img.src = URL.createObjectURL(file);
-    imgUrlCache.set(record.id, img.src);
+    cacheSet(imgUrlCache, record.id, img.src, u => URL.revokeObjectURL(u));
     const tail = document.createElement("p");
     tail.innerHTML = "<br>";
     if (placeholder.isConnected) placeholder.replaceWith(img, tail);
     else editor.appendChild(img);
     normalizeImages();
-    const range = document.createRange();
-    range.setStart(tail, 0); range.collapse(true);
-    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    /* Only move the caret if the user is not typing elsewhere. */
+    const sel0 = getSelection();
+    if (!sel0.rangeCount || editor.contains(sel0.anchorNode)){
+      const range = document.createRange();
+      range.setStart(tail, 0); range.collapse(true);
+      sel0.removeAllRanges(); sel0.addRange(range);
+    }
     markDirty();
   }catch(e){
     if (e.message === "unauthorized"){ placeholder.remove(); refreshEmptyState(); return; }
@@ -1638,16 +1825,29 @@ async function insertImageFile(rawFile, existingPlaceholder){
     placeholder.className = "img-uploading img-failed";
     placeholder.innerHTML = '<span class="up-label">图片上传失败，点击重试</span>';
     placeholder.title = e.message;
-    placeholder.onclick = () => { placeholder.onclick = null; insertImageFile(rawFile, placeholder); };
+    placeholder.onclick = () => { placeholder.onclick = null; queueImageInsert(rawFile, placeholder); };
     refreshEmptyState();
     toast("图片插入失败：" + e.message);
+  }finally{
+    uploadingCount = Math.max(0, uploadingCount - 1);
   }
 }
 $("insertImgBtn").addEventListener("click", () => $("imgInput").click());
 $("imgInput").addEventListener("change", e => {
-  [...e.target.files].forEach(insertImageFile); e.target.value = "";
+  [...e.target.files].forEach(f => queueImageInsert(f)); e.target.value = "";
 });
 editor.addEventListener("paste", e => {
+  try{ handlePaste(e); }
+  catch(err){
+    console.error("paste failed", err);
+    const items = [...(e.clipboardData ? e.clipboardData.items : [])];
+    const files = items.filter(i => i.type.startsWith("image/"))
+      .map(i => i.getAsFile()).filter(Boolean);
+    if (files.length){ e.preventDefault(); files.forEach(f => queueImageInsert(f)); }
+    else toast("粘贴失败，请重试。");
+  }
+});
+function handlePaste(e){
   const items = [...(e.clipboardData ? e.clipboardData.items : [])];
   const imgFiles = items.filter(i => i.type.startsWith("image/"))
     .map(i => i.getAsFile()).filter(Boolean);
@@ -1708,7 +1908,7 @@ editor.addEventListener("paste", e => {
           img.setAttribute("data-img", record.id);
           img.alt = p.alt;
           img.src = URL.createObjectURL(compressed);
-          imgUrlCache.set(record.id, img.src);
+          cacheSet(imgUrlCache, record.id, img.src, u => URL.revokeObjectURL(u));
           if (ph && ph.isConnected) ph.replaceWith(img); else editor.appendChild(img);
           normalizeImages();
         }catch(err){
@@ -1725,7 +1925,7 @@ editor.addEventListener("paste", e => {
         }
         markDirty();
       });
-      if (useFiles || !pending.length) imgFiles.forEach(f => insertImageFile(f));
+      if (useFiles || !pending.length) imgFiles.forEach(f => queueImageInsert(f));
       resolveImages(editor);
       markDirty();
       return;
@@ -1739,15 +1939,21 @@ editor.addEventListener("paste", e => {
   }
   if (imgFiles.length){
     e.preventDefault();
-    imgFiles.forEach(f => insertImageFile(f));
+    imgFiles.forEach(f => queueImageInsert(f));
   }
   /* plain text paste: browser default */
-});
+}
 editor.addEventListener("dragover", e => e.preventDefault());
 editor.addEventListener("drop", e => {
-  const imgs = [...e.dataTransfer.files].filter(f => f.type.startsWith("image/"));
-  if (imgs.length){ e.preventDefault(); imgs.forEach(insertImageFile); }
+  e.preventDefault();
+  const files = [...e.dataTransfer.files];
+  const imgs = files.filter(f => f.type.startsWith("image/"));
+  if (imgs.length) imgs.forEach(f => queueImageInsert(f));
+  else if (files.length) toast("该文件不是图片；如需共享文件，请使用上方共享文件窗口上传。");
 });
+/* Never let a stray file drop navigate away from the room. */
+["dragover","drop"].forEach(ev =>
+  document.addEventListener(ev, e => e.preventDefault()));
 editor.addEventListener("click", e => {
   editor.querySelectorAll("img.selected").forEach(i => i.classList.remove("selected"));
   if (e.target.tagName === "IMG"){ e.target.classList.add("selected"); return; }
@@ -1786,7 +1992,10 @@ async function imagePngBlob(id){
   const canvas = document.createElement("canvas");
   canvas.width = bmp.width; canvas.height = bmp.height;
   canvas.getContext("2d").drawImage(bmp, 0, 0);
-  return await new Promise(r => canvas.toBlob(r, "image/png"));
+  if (bmp.close) bmp.close();
+  const out = await new Promise(r => canvas.toBlob(r, "image/png"));
+  if (!out) throw new Error("图片转换失败");
+  return out;
 }
 async function copyRich(rootNode, plainText){
   const holder = document.createElement("div");
@@ -1813,12 +2022,15 @@ async function copyRich(rootNode, plainText){
   await navigator.clipboard.write([new ClipboardItem(items)]);
 }
 $("copyBtn").addEventListener("click", async () => {
+  const btn = $("copyBtn");
+  if (btn.disabled) return;
+  btn.disabled = true;
   try{
-    await copyRich(editor, editor.innerText.replace(/\n{3,}/g, "\n\n").trim());
+    await copyRich(editor, editorPlainText());
     toast("图文内容已复制。");
   }catch(err){
     toast("复制失败，请重试。");
-  }
+  }finally{ btn.disabled = false; }
 });
 /* Ctrl+C inside the editor: default copy would carry blob: image URLs
    that paste as blank elsewhere, so rebuild the clipboard ourselves. */
@@ -1851,22 +2063,32 @@ $("clearBtn").addEventListener("click", async () => {
   editor.innerHTML = "";
   editor.focus();
   normalizeEmptyEditor();
-  markDirty();
-  await saveContent();
-  for (const id of imgIds){
-    try{ await api("/api/images/" + encodeURIComponent(id), {method:"DELETE"}); }catch(e){}
-    imgUrlCache.delete(id); imgDataCache.delete(id);
+  clearTimeout(saveTimer);
+  textDirty = true;
+  const saved = await saveContent();
+  if (!saved){
+    toast("清空未能保存，图片未删除，请检查网络后重试。");
+    return;
   }
+  await Promise.all(imgIds.map(async id => {
+    try{ await api("/api/images/" + encodeURIComponent(id), {method:"DELETE"}); }catch(e){}
+    const url = imgUrlCache.get(id);
+    if (url) URL.revokeObjectURL(url);
+    imgUrlCache.delete(id); imgDataCache.delete(id); imgBlobCache.delete(id);
+  }));
   toast("共享内容已清空。");
 });
 
 /* ===== files ===== */
-let currentFileCount = 0;
+let currentFileCount = 0, lastFilesSig = "";
 function renderFiles(files){
   currentFileCount = files.length;
+  const sig = files.map(x => x.id + ":" + x.size).join("|");
+  if (sig === lastFilesSig) return;
+  lastFilesSig = sig;
   $("fileCount").textContent = files.length + " 个文件";
   const list = $("fileList");
-  if (!files.length){ list.innerHTML = '<p style="text-align:center;color:var(--ink-3);font-size:13.5px;padding:14px 0 4px">暂无共享文件。，上传第一个吧</p>'; return; }
+  if (!files.length){ list.innerHTML = '<p style="text-align:center;color:var(--ink-3);font-size:13.5px;padding:14px 0 4px">暂无共享文件。</p>'; return; }
   list.innerHTML = files.map(f => {
     const ext = (f.name.split(".").pop() || "").slice(0,4);
     const label = f.name.includes(".") ? ext : "file";
@@ -1913,11 +2135,14 @@ async function uploadFiles(fileList){
       });
       item.querySelector(".up-fill").style.width = "100%";
       item.querySelector(".up-status").textContent = "已完成";
+      currentFileCount++;
       setTimeout(() => item.remove(), 700);
+      lastFilesSig = "";
       await loadRoom(true);
     }catch(e){
       item.classList.add("failed");
       item.querySelector(".up-status").textContent = "上传失败：" + e.message;
+      setTimeout(() => item.remove(), 10000);
       if (e.message !== "unauthorized") toast("文件「" + f.name + "」上传失败：" + e.message);
     }
   }
@@ -1949,7 +2174,9 @@ $("clearFilesBtn").addEventListener("click", async () => {
 let pollTimer = null;
 function startPoll(){
   stopPoll();
-  pollTimer = setInterval(() => loadRoom(true), 3000);
+  pollTimer = setInterval(() => {
+    if (!document.hidden) loadRoom(true);
+  }, 3000);
 }
 function stopPoll(){ if (pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
 document.addEventListener("visibilitychange", () => {
