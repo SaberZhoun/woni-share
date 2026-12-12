@@ -2343,7 +2343,16 @@ vStage.addEventListener("pointermove", e => {
     const pts = [...vPointers.values()];
     const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
     if (vPinchDist > 0){
-      vScale = Math.max(1, Math.min(4, vPinchScale * dist / vPinchDist));
+      const stage = $("imgViewerStage").getBoundingClientRect();
+      /* midpoint offset from stage centre */
+      const mx = (pts[0].x + pts[1].x) / 2 - (stage.left + stage.width / 2);
+      const my = (pts[0].y + pts[1].y) / 2 - (stage.top + stage.height / 2);
+      const newScale = Math.max(1, Math.min(4, vPinchScale * dist / vPinchDist));
+      /* keep the image point under the midpoint fixed on screen */
+      const qx = (mx - vTx) / vScale, qy = (my - vTy) / vScale;
+      vScale = newScale;
+      vTx = mx - newScale * qx;
+      vTy = my - newScale * qy;
       if (vScale === 1){ vTx = 0; vTy = 0; }
       clampViewerPan();
       applyViewerTransform(false);
@@ -2378,18 +2387,34 @@ function vPointerEnd(e){
   if (!vMoved && dt < 350){
     const now = Date.now();
     if (now - vLastTapT < 320){
-      /* double tap: zoom toggle */
+      /* double tap: zoom toggle, anchored at the tap point */
       clearTimeout(vTapTimer);
       vLastTapT = 0;
-      if (vScale > 1) resetViewerZoom();
-      else { vScale = 2.2; clampViewerPan(); applyViewerTransform(true); }
+      if (vScale > 1){
+        vScale = 1; vTx = 0; vTy = 0;
+        applyViewerTransform(true);
+      }else{
+        const stage = $("imgViewerStage").getBoundingClientRect();
+        const mx = e.clientX - (stage.left + stage.width / 2);
+        const my = e.clientY - (stage.top + stage.height / 2);
+        const qx = (mx - vTx) / vScale, qy = (my - vTy) / vScale;
+        vScale = 2.2;
+        vTx = mx - vScale * qx;
+        vTy = my - vScale * qy;
+        clampViewerPan();
+        applyViewerTransform(true);
+      }
       return;
     }
     vLastTapT = now;
     clearTimeout(vTapTimer);
-    vTapTimer = setTimeout(() => {
-      $("imgViewer").classList.toggle("chrome-hidden");
-    }, 320);
+    /* While zoomed, a single tap does nothing: chrome toggling would
+       resize the stage and shift the zoomed image. */
+    if (vScale === 1){
+      vTapTimer = setTimeout(() => {
+        $("imgViewer").classList.toggle("chrome-hidden");
+      }, 320);
+    }
   }
 }
 vStage.addEventListener("pointerup", vPointerEnd);
@@ -2559,11 +2584,12 @@ document.addEventListener("touchstart", e => {
   hideImgBubble();
 }, {passive: true});
 window.addEventListener("scroll", () => {
-  if (bubbleImg) showImgBubble(bubbleImg);
+  if (bubbleImg){
+    hideImgBubble();
+    editor.querySelectorAll("img.selected").forEach(i => i.classList.remove("selected"));
+  }
 }, {passive: true});
-window.addEventListener("resize", () => {
-  if (bubbleImg) showImgBubble(bubbleImg);
-});
+window.addEventListener("resize", hideImgBubble);
 
 /* ===== boot ===== */
 (function boot(){
