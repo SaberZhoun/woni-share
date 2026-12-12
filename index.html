@@ -1691,7 +1691,11 @@ editor.addEventListener("paste", e => {
           const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
           const file = new File([blob], "pasted." + ext, {type: blob.type});
           const compressed = await withDeadline(compressImage(file), 15000, file);
-          const record = await uploadBlob(compressed, "image");
+          const record = await uploadBlob(compressed, "image", pct => {
+            const label = ph && ph.querySelector(".up-label");
+            if (label) label.textContent =
+              pct >= 100 ? "图片处理中…" : "图片上传中 " + pct + "%";
+          });
           const img = document.createElement("img");
           img.setAttribute("data-img", record.id);
           img.alt = p.alt;
