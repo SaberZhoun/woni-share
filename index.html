@@ -2728,16 +2728,25 @@ document.addEventListener("touchmove", e => {
 window.addEventListener("wheel", hideBubbleAndDeselect, {passive: true});
 window.addEventListener("resize", () => { if (bubbleImg) showImgBubble(bubbleImg); });
 
-$("focusModeBtn").addEventListener("mousedown", e => e.preventDefault());
-$("focusModeBtn").addEventListener("click", () => {
+let focusToggleAt = 0;
+function toggleFocusMode(){
+  if (Date.now() - focusToggleAt < 400) return;
+  focusToggleAt = Date.now();
   const on = document.body.classList.toggle("focus-mode");
   $("focusModeBtn").title = on ? "退出专注" : "专注模式";
   if (on) editor.focus();
-});
+}
+$("focusModeBtn").addEventListener("mousedown", e => e.preventDefault());
+$("focusModeBtn").addEventListener("pointerup", e => { e.preventDefault(); toggleFocusMode(); });
+$("focusModeBtn").addEventListener("click", toggleFocusMode);
 
 /* Page itself never zooms (iOS ignores user-scalable=no); only the
    image viewer scales its image. */
-document.addEventListener("gesturestart", e => e.preventDefault());
+["gesturestart","gesturechange","gestureend"].forEach(t =>
+  document.addEventListener(t, e => e.preventDefault()));
+document.addEventListener("touchstart", e => {
+  if (e.touches.length > 1 && !$("imgViewer").classList.contains("show")) e.preventDefault();
+}, {passive: false});
 document.addEventListener("touchmove", e => {
   const viewerOpen = $("imgViewer").classList.contains("show");
   if (viewerOpen || e.touches.length > 1) e.preventDefault();
