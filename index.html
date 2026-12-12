@@ -2507,6 +2507,15 @@ function vPointerEnd(e){
   }
 }
 vStage.addEventListener("pointerup", vPointerEnd);
+/* iOS long-press menu interrupts the touch stream; afterwards taps
+   may never reach pointerup. When the menu appears, force controls
+   visible so 退出浏览 / ✕ are always reachable, and reset tap state. */
+$("imgViewerImg").addEventListener("contextmenu", () => {
+  vPointers.clear(); vPinchDist = 0; vMoved = false;
+  clearTimeout(vTapTimer); vTapTimer = 0; vLastTapAt = 0;
+  if (vScale > 1.02){ resetViewerZoom(); applyViewerTransform(true); }
+  setViewerChrome(false);
+});
 vStage.addEventListener("pointercancel", () => {
   vPointers.clear(); vPinchDist = 0; vMoved = false;
   clearTimeout(vTapTimer); vTapTimer = 0; vLastTapAt = 0;
