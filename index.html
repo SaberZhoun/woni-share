@@ -2495,6 +2495,7 @@ function vPointerEnd(e){
     /* Single tap always toggles casual <-> focus mode. Returning to
        casual also resets zoom so 退出浏览 is immediately reachable. */
     vTapTimer = setTimeout(() => {
+      vLastToggleAt = Date.now();
       const viewer = $("imgViewer");
       if (viewer.classList.contains("chrome-hidden")){
         setViewerChrome(false);
@@ -2507,6 +2508,17 @@ function vPointerEnd(e){
   }
 }
 vStage.addEventListener("pointerup", vPointerEnd);
+let vLastToggleAt = 0;
+vStage.addEventListener("click", e => {
+  if (e.target.closest("button")) return;
+  if (Date.now() - vLastToggleAt < 450) return;
+  if (vMoved || vScale > 1) return;
+  vLastToggleAt = Date.now();
+  const viewer = $("imgViewer");
+  if (viewer.classList.contains("chrome-hidden")){
+    setViewerChrome(false); resetViewerZoom(); applyViewerTransform(true);
+  }else setViewerChrome(true);
+});
 /* iOS long-press menu interrupts the touch stream; afterwards taps
    may never reach pointerup. When the menu appears, force controls
    visible so 退出浏览 / ✕ are always reachable, and reset tap state. */
@@ -2748,7 +2760,8 @@ $("focusModeBtn").addEventListener("click", () => {
    image viewer scales its image. */
 document.addEventListener("gesturestart", e => e.preventDefault());
 document.addEventListener("touchmove", e => {
-  if (e.touches.length > 1 && !$("imgViewer").classList.contains("show")) e.preventDefault();
+  const viewerOpen = $("imgViewer").classList.contains("show");
+  if (viewerOpen || e.touches.length > 1) e.preventDefault();
 }, {passive: false});
 
 /* ===== boot ===== */
