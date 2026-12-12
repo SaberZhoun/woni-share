@@ -2567,7 +2567,7 @@ $("imgViewerSave").addEventListener("click", async () => {
   btn.disabled = true;
   try{
     await saveImageById(id, viewerIndex + 1);
-    toast("图片已开始保存。");
+    toast("已保存至相册");
   }catch(e){
     toast("保存失败，请长按图片选择保存。");
   }finally{ btn.disabled = false; }
@@ -2711,7 +2711,7 @@ $("imgBubbleSave").addEventListener("click", async () => {
   if (!img) return;
   try{
     await saveImageById(img.getAttribute("data-img"));
-    toast("图片已开始保存。");
+    toast("已保存至相册");
   }catch(e){ toast("保存失败，请进入浏览图片后长按保存。"); }
 });
 $("imgBubbleDelete").addEventListener("click", () => {
