@@ -2641,7 +2641,8 @@ async function saveImageById(id, index){
   if (navigator.canShare){
     const file = new File([blob], name, {type: blob.type});
     if (navigator.canShare({files: [file]})){
-      await navigator.share({files: [file]});
+      try{ await navigator.share({files: [file]}); }
+      catch(e){ if (e.name !== "AbortError") throw e; }
       return;
     }
   }
