@@ -270,7 +270,7 @@
     opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:200;max-width:88vw;text-align:center;
     box-shadow:0 14px 34px -10px rgba(18,32,25,.45);
   }
-  body.viewer-open #toast{bottom:calc(104px + env(safe-area-inset-bottom))}
+  body.viewer-open #toast{bottom:auto;top:calc(14px + env(safe-area-inset-top))}
   #toast.show{opacity:1;transform:translate(-50%,0)}
   @media (prefers-reduced-motion:reduce){
     .files-body,.chev{transition:none}
