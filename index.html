@@ -2404,7 +2404,12 @@ function vPointerEnd(e){
       setViewerChrome(false);
       resetViewerZoom();
       applyViewerTransform(true);
-    }else { clampViewerPan(); applyViewerTransform(true); }
+    }
+    /* Otherwise stay exactly where the fingers left it: no clamp
+       animation on release (that was the visible end-of-pinch shift).
+       Reset pan tracking for the remaining finger. */
+    const rest = [...vPointers.values()][0];
+    if (rest){ vLastX = rest.x; vLastY = rest.y; vDownX = rest.x; vDownY = rest.y; }
     return;
   }
   if (vPointers.size !== 0) return;
