@@ -2311,8 +2311,18 @@ function applyViewerTransform(animate){
 function setViewerChrome(hidden){
   $("imgViewer").classList.toggle("chrome-hidden", hidden);
 }
+function freezeViewerSize(){
+  const img = $("imgViewerImg");
+  if (!img.style.width){
+    img.style.width = img.offsetWidth + "px";
+    img.style.height = img.offsetHeight + "px";
+  }
+}
 function resetViewerZoom(){
   vScale = 1; vTx = 0; vTy = 0;
+  const img = $("imgViewerImg");
+  img.style.width = "";
+  img.style.height = "";
   applyViewerTransform(false);
 }
 function clampViewerPan(){
@@ -2332,6 +2342,7 @@ vStage.addEventListener("pointerdown", e => {
     vDownT = Date.now();
     vMoved = false;
   }else if (vPointers.size === 2){
+    freezeViewerSize();
     const pts = [...vPointers.values()];
     vPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
     vPinchScale = vScale;
@@ -2378,9 +2389,9 @@ function vPointerEnd(e){
   vPointers.delete(e.pointerId);
   if (wasPinching){
     if (vScale <= 1.02){
-      vScale = 1; vTx = 0; vTy = 0;
-      applyViewerTransform(true);
       setViewerChrome(false);
+      resetViewerZoom();
+      applyViewerTransform(true);
     }else { clampViewerPan(); applyViewerTransform(true); }
     return;
   }
@@ -2398,10 +2409,11 @@ function vPointerEnd(e){
       clearTimeout(vTapTimer);
       vLastTapT = 0;
       if (vScale > 1){
-        vScale = 1; vTx = 0; vTy = 0;
-        applyViewerTransform(true);
         setViewerChrome(false);
+        resetViewerZoom();
+        applyViewerTransform(true);
       }else{
+        freezeViewerSize();
         setViewerChrome(true);
         const stage = $("imgViewerStage").getBoundingClientRect();
         const mx = e.clientX - (stage.left + stage.width / 2);
@@ -2423,7 +2435,7 @@ function vPointerEnd(e){
       const viewer = $("imgViewer");
       if (viewer.classList.contains("chrome-hidden")){
         setViewerChrome(false);
-        vScale = 1; vTx = 0; vTy = 0;
+        resetViewerZoom();
         applyViewerTransform(true);
       }else{
         setViewerChrome(true);
@@ -2436,6 +2448,7 @@ vStage.addEventListener("pointercancel", e => { vPointers.delete(e.pointerId); }
 /* Desktop wheel zoom */
 vStage.addEventListener("wheel", e => {
   e.preventDefault();
+  freezeViewerSize();
   vScale = Math.max(1, Math.min(4, vScale * (e.deltaY < 0 ? 1.12 : 0.89)));
   if (vScale === 1){ vTx = 0; vTy = 0; setViewerChrome(false); }
   else setViewerChrome(true);
@@ -2598,12 +2611,15 @@ document.addEventListener("touchstart", e => {
   if (e.target === bubbleImg) return;
   hideImgBubble();
 }, {passive: true});
-window.addEventListener("scroll", () => {
-  if (bubbleImg){
-    hideImgBubble();
-    editor.querySelectorAll("img.selected").forEach(i => i.classList.remove("selected"));
-  }
-}, {passive: true});
+function hideBubbleAndDeselect(){
+  if (!bubbleImg) return;
+  hideImgBubble();
+  editor.querySelectorAll("img.selected").forEach(i => i.classList.remove("selected"));
+}
+/* Hide on deliberate scrolling (finger drag / wheel), not on the
+   momentum scroll events that continue after a tap during a fling. */
+document.addEventListener("touchmove", hideBubbleAndDeselect, {passive: true});
+window.addEventListener("wheel", hideBubbleAndDeselect, {passive: true});
 window.addEventListener("resize", hideImgBubble);
 
 /* ===== boot ===== */
