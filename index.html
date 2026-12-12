@@ -194,10 +194,15 @@
   body.focus-mode .editor{flex:1;overflow-y:auto;min-height:0}
   .tool.insert-img{margin-left:auto}
   @media (max-width:520px){
-    .toolbar{gap:2px;padding:7px 8px}
-    .tool{min-width:34px;height:36px;padding:0 6px}
+    .editor-head{flex-wrap:nowrap;padding:14px 14px 11px;gap:7px}
+    .editor-head .btn{padding:7px 12px;font-size:13px;white-space:nowrap}
+    .save-state{font-size:12.5px;white-space:nowrap}
+    .toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:2px;padding:7px 8px}
+    .toolbar::-webkit-scrollbar{display:none}
+    .tool{min-width:34px;height:36px;padding:0 6px;flex:none}
     .tool-sep{margin:0 3px}
-    .tool.insert-img,.tool.focus-mode-btn{padding:0 11px;font-size:13px;gap:5px}
+    .tool.insert-img,.tool.focus-mode-btn{padding:0 11px;font-size:13px;gap:5px;white-space:nowrap}
+    .tool.insert-img{margin-left:4px}
     .tool.focus-mode-btn{margin-left:6px}
   }
   .tool-sep{width:1px;height:22px;background:var(--line);margin:0 6px;flex:none}
