@@ -2510,15 +2510,26 @@ vStage.addEventListener("pointerup", vPointerEnd);
 /* iOS long-press menu interrupts the touch stream; afterwards taps
    may never reach pointerup. When the menu appears, force controls
    visible so 退出浏览 / ✕ are always reachable, and reset tap state. */
-$("imgViewerImg").addEventListener("contextmenu", () => {
+function viewerMenuReset(){
   vPointers.clear(); vPinchDist = 0; vMoved = false;
-  clearTimeout(vTapTimer); vTapTimer = 0; vLastTapAt = 0;
+  clearTimeout(vTapTimer); vTapTimer = 0; vLastTapT = 0;
   if (vScale > 1.02){ resetViewerZoom(); applyViewerTransform(true); }
   setViewerChrome(false);
-});
+}
+$("imgViewerImg").addEventListener("contextmenu", viewerMenuReset);
+/* iOS Safari's image callout does NOT fire contextmenu, so detect the
+   long press by touch timing instead. */
+let vLongTimer = 0;
+vStage.addEventListener("touchstart", e => {
+  clearTimeout(vLongTimer);
+  if (e.touches.length !== 1) return;
+  vLongTimer = setTimeout(viewerMenuReset, 520);
+}, {passive: true});
+["touchmove","touchend","touchcancel"].forEach(t =>
+  vStage.addEventListener(t, () => clearTimeout(vLongTimer), {passive: true}));
 vStage.addEventListener("pointercancel", () => {
   vPointers.clear(); vPinchDist = 0; vMoved = false;
-  clearTimeout(vTapTimer); vTapTimer = 0; vLastTapAt = 0;
+  clearTimeout(vTapTimer); vTapTimer = 0; vLastTapT = 0;
 });
 /* Desktop wheel zoom */
 vStage.addEventListener("wheel", e => {
