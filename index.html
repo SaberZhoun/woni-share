@@ -161,19 +161,7 @@
   .tool.active{background:var(--pine);color:#fff}
   .tool.active svg{stroke:#fff}
   .tool svg{width:17px;height:17px;stroke:var(--ink)}
-  .tool.insert-img{
-    background:var(--pine-tint);color:var(--pine-deep);font-weight:700;font-size:13.5px;
-    padding:0 15px;gap:7px;margin-left:4px;border:1px solid #CFE0D6;
-  }
-  .tool.insert-img:hover{background:#DDEBE2}
-  .tool.insert-img svg{stroke:var(--pine)}
-  .tool.focus-mode-btn{
-    background:var(--sheet);color:var(--ink-2);font-weight:700;font-size:13.5px;
-    padding:0 15px;gap:7px;margin-left:8px;border:1px solid var(--line);
-  }
-  .tool.focus-mode-btn:hover{background:#F0F4F1;color:var(--pine-deep)}
-  .tool.focus-mode-btn svg{stroke:var(--pine)}
-  body.focus-mode .tool.focus-mode-btn{background:var(--pine);color:#fff;border-color:var(--pine)}
+  body.focus-mode .tool.focus-mode-btn{background:var(--pine);color:#fff}
   body.focus-mode .tool.focus-mode-btn svg{stroke:#fff}
   /* 专注模式: editor fills the screen, toolbar shrinks */
   .panel[aria-label="共享内容"]{transition:all .45s cubic-bezier(.32,.72,.24,1)}
@@ -192,7 +180,6 @@
   }
   .toolbar{transition:transform .45s cubic-bezier(.32,.72,.24,1)}
   body.focus-mode .editor{flex:1;overflow-y:auto;min-height:0}
-  .tool.insert-img{margin-left:auto}
   @media (max-width:520px){
     .editor-head{flex-wrap:nowrap;padding:14px 14px 11px;gap:7px}
     .editor-head .btn{padding:7px 12px;font-size:13px;white-space:nowrap}
@@ -200,7 +187,6 @@
     .toolbar{gap:2px;padding:7px 8px}
     .tool{min-width:34px;height:36px;padding:0 6px;flex:none}
     .tool-sep{margin:0 3px}
-    .tool.insert-img,.tool.focus-mode-btn{margin-left:2px}
   }
   .tool-sep{width:1px;height:22px;background:var(--line);margin:0 6px;flex:none}
 
