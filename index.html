@@ -161,7 +161,7 @@
   .tool.active{background:var(--pine);color:#fff}
   .tool.active svg{stroke:#fff}
   .tool svg{width:17px;height:17px;stroke:var(--ink)}
-  body.focus-mode .tool.focus-mode-btn{background:var(--pine);color:#fff;flex-basis:100%;margin:2px calc(50% - 19px)}
+  body.focus-mode .tool.focus-mode-btn{background:var(--pine);color:#fff;flex:0 0 38px;margin:2px calc(50% - 19px)}
   body.focus-mode .tool.focus-mode-btn svg{stroke:#fff}
   /* 专注模式: editor fills the screen, toolbar shrinks */
   .panel[aria-label="共享内容"]{transition:all .45s cubic-bezier(.32,.72,.24,1)}
@@ -1144,7 +1144,14 @@ function applyFilesEntryPreference(){
   document.querySelectorAll("[data-pref]").forEach(b =>
     b.setAttribute("aria-checked", String(b.dataset.pref === pref)));
 }
-filesHead.addEventListener("click", () => setFilesOpen(!filesPanel.classList.contains("show")));
+let filesToggleAt = 0;
+function toggleFiles(){
+  if (Date.now() - filesToggleAt < 400) return;
+  filesToggleAt = Date.now();
+  setFilesOpen(!filesPanel.classList.contains("show"));
+}
+filesHead.addEventListener("pointerup", e => { e.preventDefault(); toggleFiles(); });
+filesHead.addEventListener("click", toggleFiles);
 document.querySelectorAll("[data-pref]").forEach(b => b.addEventListener("click", () => {
   safeSet(filesPrefKey(), b.dataset.pref);
   applyFilesEntryPreference();
