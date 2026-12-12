@@ -2495,6 +2495,7 @@ function vPointerEnd(e){
     /* Single tap always toggles casual <-> focus mode. Returning to
        casual also resets zoom so 退出浏览 is immediately reachable. */
     vTapTimer = setTimeout(() => {
+      if (Date.now() - vLastToggleAt < 450) return;
       vLastToggleAt = Date.now();
       const viewer = $("imgViewer");
       if (viewer.classList.contains("chrome-hidden")){
