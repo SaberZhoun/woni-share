@@ -235,6 +235,7 @@
     display:flex;align-items:center;gap:10px;margin:14px 0;padding:18px;min-height:120px;border-radius:12px;
     border:1.5px dashed #C4CCC4;background:#FAFBFA;color:var(--ink-2);font-size:13.5px;
   }
+  .img-uploading.img-failed{cursor:pointer;border-color:#d8a7a7;background:#fdf3f3;color:#a33}
   .img-uploading .spin{
     width:16px;height:16px;flex:none;border-radius:50%;
     border:2px solid #CFE0D6;border-top-color:var(--pine);animation:spin .8s linear infinite;
@@ -532,9 +533,11 @@ async function rawFetch(path, opts){
   delete cleanOpts.timeoutMs;
   async function attempt(base){
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try{ return await fetch(base + path, Object.assign({}, cleanOpts, {signal: ctrl.signal})); }
-    finally{ clearTimeout(timer); }
+    /* Timer stays armed after headers arrive: a connection that stalls
+       while the body streams must also abort, not hang the UI forever.
+       Aborting after the body was fully read is a no-op. */
+    setTimeout(() => ctrl.abort(), timeoutMs);
+    return await fetch(base + path, Object.assign({}, cleanOpts, {signal: ctrl.signal}));
   }
   try{ return await attempt(API_BASE); }
   catch(e){
@@ -1149,7 +1152,7 @@ function refreshEmptyState(){
 const imgUrlCache = new Map();
 const imgDataCache = new Map();
 async function fetchImageBlob(id){
-  const res = await authedFetch("/api/images/" + encodeURIComponent(id));
+  const res = await authedFetch("/api/images/" + encodeURIComponent(id), {timeoutMs: 120000});
   if (!res.ok) throw new Error("图片加载失败，请刷新页面后重试。");
   return await res.blob();
 }
@@ -1510,23 +1513,68 @@ async function compressImage(file){
     return new File([blob], (file.name || "image").replace(/\.[^.]+$/, "") + ext, {type});
   }catch(e){ return file; }
 }
-async function uploadBlob(file, kind, onProgress){
-  if (kind === "image"){
-    const res = await authedFetch("/api/images/upload", {
-      method: "POST",
-      headers: {"Content-Type": "application/octet-stream",
-        "X-Name": encodeURIComponent(file.name || "image"),
-        "X-Type": file.type || "application/octet-stream"},
-      body: file,
-    });
-    let data = null;
-    try{ data = await res.json(); }catch(e){}
-    if (!res.ok || !data || !data.file) {
-      throw new Error((data && data.error) || "图片上传失败，请重试。");
+function withDeadline(promise, ms, fallback){
+  return Promise.race([promise,
+    new Promise(r => setTimeout(() => r(fallback), ms))]);
+}
+function xhrUploadImage(file, base, onProgress){
+  return new Promise((resolve, reject) => {
+    const s = getSession();
+    const xhr = new XMLHttpRequest();
+    /* Generous but finite: ~1 MB per 6s floor, capped at 3 minutes. */
+    xhr.timeout = Math.min(180000, Math.max(45000, file.size / 1024 * 6));
+    xhr.open("POST", base + "/api/images/upload");
+    if (s) xhr.setRequestHeader("Authorization", "Bearer " + s.token);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.setRequestHeader("X-Name", encodeURIComponent(file.name || "image"));
+    xhr.setRequestHeader("X-Type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = e => {
+      if (onProgress && e.lengthComputable)
+        onProgress(Math.min(99, Math.round(e.loaded / e.total * 100)));
+    };
+    xhr.onload = () => {
+      let data = null;
+      try{ data = JSON.parse(xhr.responseText); }catch(e){}
+      if (xhr.status === 401){
+        clearSession();
+        showJoin("您的登录状态已过期，请重新输入房间号和密码。");
+        reject(new Error("unauthorized")); return;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data && data.file){
+        if (onProgress) onProgress(100);
+        resolve(data.file);
+      }else{
+        reject(new Error((data && data.error) || "图片上传失败，请重试。"));
+      }
+    };
+    xhr.onerror = () => reject(new Error("network"));
+    xhr.ontimeout = () => reject(new Error("network"));
+    xhr.send(file);
+  });
+}
+async function uploadImageWithRetry(file, onProgress){
+  try{
+    return await xhrUploadImage(file, API_BASE, onProgress);
+  }catch(e){
+    if (e.message !== "network") throw e;
+    /* One retry on the other domain: some networks stall uploads to
+       one domain while the other works fine. */
+    const other = API_BASE === API_PRIMARY ? API_FALLBACK : API_PRIMARY;
+    API_BASE = other;
+    try{ localStorage.setItem("woniShare:apiBase",
+      JSON.stringify({base: other, at: Date.now()})); }catch(err){}
+    if (onProgress) onProgress(0);
+    try{
+      return await xhrUploadImage(file, API_BASE, onProgress);
+    }catch(e2){
+      if (e2.message === "network")
+        throw new Error("网络连接异常，图片未能上传，请检查网络后点击重试。");
+      throw e2;
     }
-    if (onProgress) onProgress(100);
-    return data.file;
   }
+}
+async function uploadBlob(file, kind, onProgress){
+  if (kind === "image") return uploadImageWithRetry(file, onProgress);
   const created = await api("/api/uploads", {method:"POST",
     body:{name:file.name || "image", type:file.type || "application/octet-stream", size:file.size, kind}});
   const chunkBytes = created.chunkBytes || 8 * 1024 * 1024;
@@ -1549,19 +1597,25 @@ async function uploadBlob(file, kind, onProgress){
   const done = await api("/api/uploads/" + created.fileId + "/complete", {method:"POST"});
   return done.file;
 }
-async function insertImageFile(rawFile){
+async function insertImageFile(rawFile, existingPlaceholder){
   if (!rawFile || !rawFile.type.startsWith("image/")) return;
-  const placeholder = document.createElement("span");
+  const placeholder = existingPlaceholder || document.createElement("span");
   placeholder.className = "img-uploading";
   placeholder.contentEditable = "false";
-  placeholder.innerHTML = '<span class="spin"></span><span class="up-label">图片上传中…</span>';
-  insertNodeAtCaret(placeholder);
+  placeholder.innerHTML = '<span class="spin"></span><span class="up-label">正在处理图片…</span>';
+  if (!existingPlaceholder) insertNodeAtCaret(placeholder);
   refreshEmptyState();
+  const setLabel = t => {
+    const label = placeholder.querySelector(".up-label");
+    if (label) label.textContent = t;
+  };
   try{
-    const file = await compressImage(rawFile);
+    /* Compression gets a hard deadline; on timeout upload the original
+       instead of spinning forever in createImageBitmap/canvas. */
+    const file = await withDeadline(compressImage(rawFile), 15000, rawFile);
+    setLabel("图片上传中 0%");
     const record = await uploadBlob(file, "image", pct => {
-      const label = placeholder.querySelector(".up-label");
-      if (label) label.textContent = "图片上传中 " + pct + "%";
+      setLabel(pct >= 100 ? "图片处理中…" : "图片上传中 " + pct + "%");
     });
     const img = document.createElement("img");
     img.setAttribute("data-img", record.id);
@@ -1570,16 +1624,22 @@ async function insertImageFile(rawFile){
     imgUrlCache.set(record.id, img.src);
     const tail = document.createElement("p");
     tail.innerHTML = "<br>";
-    placeholder.replaceWith(img, tail);
+    if (placeholder.isConnected) placeholder.replaceWith(img, tail);
+    else editor.appendChild(img);
     normalizeImages();
     const range = document.createRange();
     range.setStart(tail, 0); range.collapse(true);
     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
     markDirty();
   }catch(e){
-    placeholder.remove();
+    if (e.message === "unauthorized"){ placeholder.remove(); refreshEmptyState(); return; }
+    /* Keep the image in place as a retry button instead of losing it. */
+    placeholder.className = "img-uploading img-failed";
+    placeholder.innerHTML = '<span class="up-label">图片上传失败，点击重试</span>';
+    placeholder.title = e.message;
+    placeholder.onclick = () => { placeholder.onclick = null; insertImageFile(rawFile, placeholder); };
     refreshEmptyState();
-    if (e.message !== "unauthorized") toast("图片插入失败：" + e.message);
+    toast("图片插入失败：" + e.message);
   }
 }
 $("insertImgBtn").addEventListener("click", () => $("imgInput").click());
@@ -1621,13 +1681,16 @@ editor.addEventListener("paste", e => {
       pending.forEach(async (p, i) => {
         const ph = phs[i];
         try{
-          const res = await fetch(p.src);
+          const ctrl = new AbortController();
+          const ft = setTimeout(() => ctrl.abort(), 20000);
+          const res = await fetch(p.src, {signal: ctrl.signal})
+            .finally(() => clearTimeout(ft));
           if (!res.ok) throw new Error("fetch failed");
           const blob = await res.blob();
           if (!blob.type.startsWith("image/")) throw new Error("not image");
           const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
           const file = new File([blob], "pasted." + ext, {type: blob.type});
-          const compressed = await compressImage(file);
+          const compressed = await withDeadline(compressImage(file), 15000, file);
           const record = await uploadBlob(compressed, "image");
           const img = document.createElement("img");
           img.setAttribute("data-img", record.id);
