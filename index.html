@@ -2328,6 +2328,8 @@ function freezeViewerSize(){
   if (!img.style.width){
     img.style.width = img.offsetWidth + "px";
     img.style.height = img.offsetHeight + "px";
+    img.style.maxWidth = "none";
+    img.style.maxHeight = "none";
   }
 }
 function resetViewerZoom(){
@@ -2336,12 +2338,14 @@ function resetViewerZoom(){
   const img = $("imgViewerImg");
   img.style.width = "";
   img.style.height = "";
+  img.style.maxWidth = "";
+  img.style.maxHeight = "";
   applyViewerTransform(false);
 }
 function clampViewerPan(){
   const img = $("imgViewerImg");
-  const maxX = Math.max(0, (img.offsetWidth * vScale - $("imgViewerStage").clientWidth) / 2 + 40);
-  const maxY = Math.max(0, (img.offsetHeight * vScale - $("imgViewerStage").clientHeight) / 2 + 40);
+  const maxX = img.offsetWidth * vScale / 2;
+  const maxY = img.offsetHeight * vScale / 2;
   vTx = Math.max(-maxX, Math.min(maxX, vTx));
   vTy = Math.max(-maxY, Math.min(maxY, vTy));
 }
@@ -2462,7 +2466,13 @@ vStage.addEventListener("pointercancel", e => { vPointers.delete(e.pointerId); }
 vStage.addEventListener("wheel", e => {
   e.preventDefault();
   freezeViewerSize();
+  const stage = $("imgViewerStage").getBoundingClientRect();
+  const mx = e.clientX - (stage.left + stage.width / 2);
+  const my = e.clientY - (stage.top + stage.height / 2);
+  const qx = (mx - vTx) / vScale, qy = (my - vTy) / vScale;
   vScale = Math.max(1, Math.min(4, vScale * (e.deltaY < 0 ? 1.12 : 0.89)));
+  vTx = mx - vScale * qx;
+  vTy = my - vScale * qy;
   if (vScale === 1){ vTx = 0; vTy = 0; setViewerChrome(false); }
   else setViewerChrome(true);
   clampViewerPan();
@@ -2642,7 +2652,7 @@ document.addEventListener("touchmove", e => {
   if (Math.hypot(dx, dy) > 12) hideBubbleAndDeselect();
 }, {passive: true});
 window.addEventListener("wheel", hideBubbleAndDeselect, {passive: true});
-window.addEventListener("resize", hideImgBubble);
+window.addEventListener("resize", () => { if (bubbleImg) showImgBubble(bubbleImg); });
 
 /* ===== boot ===== */
 (function boot(){
