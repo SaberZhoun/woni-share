@@ -206,6 +206,13 @@
   .img-viewer-prev{left:12px}
   .img-viewer-next{right:12px}
   .img-viewer-close{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:18px;cursor:pointer;z-index:2}
+  /* tap bubble menu on images (mobile) */
+  .img-bubble{position:fixed;z-index:85;display:none;background:#1B2E27;border-radius:999px;box-shadow:0 12px 32px -8px rgba(0,0,0,.45);overflow:hidden}
+  .img-bubble.show{display:flex}
+  .img-bubble button{background:none;border:none;color:#fff;font-size:14.5px;padding:12px 18px;cursor:pointer;white-space:nowrap}
+  .img-bubble button + button{border-left:1px solid rgba(255,255,255,.22)}
+  .img-bubble button:active{background:rgba(255,255,255,.16)}
+  .img-bubble .danger{color:#FFB4A2}
   .editor a{color:var(--pine);text-underline-offset:3px}
 
   footer{text-align:center;color:var(--ink-3);font-size:12px;line-height:1.8;padding-bottom:8px}
@@ -521,6 +528,11 @@
     <div class="img-viewer-count" id="imgViewerCount">1/1</div>
     <button class="img-viewer-btn" id="imgViewerDone" type="button">关闭</button>
   </div>
+</div>
+<div class="img-bubble" id="imgBubble" role="menu">
+  <button type="button" id="imgBubbleSave">保存图片</button>
+  <button type="button" id="imgBubbleDelete" class="danger">删除图片</button>
+  <button type="button" id="imgBubbleView">浏览图片</button>
 </div>
 <div id="toast" role="status"></div>
 
@@ -1986,11 +1998,12 @@ editor.addEventListener("drop", e => {
 editor.addEventListener("click", e => {
   editor.querySelectorAll("img.selected").forEach(i => i.classList.remove("selected"));
   if (e.target.tagName === "IMG"){
-    /* On touch devices a tap opens the viewer directly: long-press
-       inside contenteditable is hijacked by iOS text selection. */
+    /* On touch devices a tap shows the bubble menu near the image:
+       long-press inside contenteditable is hijacked by iOS selection. */
     if (window.matchMedia("(pointer: coarse)").matches
         && e.target.getAttribute("data-img")){
-      openImageViewer(e.target);
+      e.target.classList.add("selected");
+      showImgBubble(e.target);
       return;
     }
     e.target.classList.add("selected");
@@ -2281,16 +2294,7 @@ $("imgViewerSave").addEventListener("click", async () => {
   const btn = $("imgViewerSave");
   btn.disabled = true;
   try{
-    const blob = await fetchImageBlob(id);
-    const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "image-" + (viewerIndex + 1) + "." + ext;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    await saveImageById(id, viewerIndex + 1);
     toast("图片已开始保存。");
   }catch(e){
     toast("保存失败，请长按图片选择保存。");
@@ -2339,6 +2343,45 @@ editor.addEventListener("keydown", e => {
   const img = editor.querySelector("img.selected");
   if (!img) return;
   e.preventDefault();
+  deleteImageElement(img);
+});
+editor.addEventListener("dblclick", e => {
+  if (e.target.tagName === "IMG" && e.target.getAttribute("data-img"))
+    openImageViewer(e.target);
+});
+
+/* ===== image bubble menu (mobile tap) ===== */
+let bubbleImg = null;
+function showImgBubble(img){
+  bubbleImg = img;
+  const bubble = $("imgBubble");
+  bubble.classList.add("show");
+  const r = img.getBoundingClientRect();
+  const bw = bubble.offsetWidth, bh = bubble.offsetHeight;
+  let left = r.left + r.width / 2 - bw / 2;
+  left = Math.max(8, Math.min(left, window.innerWidth - bw - 8));
+  let top = r.top - bh - 10;
+  if (top < 8) top = Math.min(r.bottom + 10, window.innerHeight - bh - 8);
+  bubble.style.left = left + "px";
+  bubble.style.top = top + "px";
+}
+function hideImgBubble(){
+  $("imgBubble").classList.remove("show");
+  bubbleImg = null;
+}
+async function saveImageById(id, index){
+  const blob = await fetchImageBlob(id);
+  const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "image" + (index ? "-" + index : "") + "." + ext;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+function deleteImageElement(img){
   const id = img.getAttribute("data-img");
   const next = img.nextElementSibling;
   img.remove();
@@ -2346,18 +2389,40 @@ editor.addEventListener("keydown", e => {
   if (next && next.classList.contains("img-guard")) placeCaretIn(next);
   markDirty();
   if (id){
-    api("/api/images/" + encodeURIComponent(id), {method: "DELETE"})
-      .catch(() => {});
+    api("/api/images/" + encodeURIComponent(id), {method: "DELETE"}).catch(() => {});
     const url = imgUrlCache.get(id);
     if (url) URL.revokeObjectURL(url);
     imgUrlCache.delete(id); imgDataCache.delete(id); imgBlobCache.delete(id);
   }
   toast("图片已删除。");
+}
+$("imgBubbleSave").addEventListener("click", async () => {
+  const img = bubbleImg;
+  hideImgBubble();
+  if (!img) return;
+  try{
+    await saveImageById(img.getAttribute("data-img"));
+    toast("图片已开始保存。");
+  }catch(e){ toast("保存失败，请进入浏览图片后长按保存。"); }
 });
-editor.addEventListener("dblclick", e => {
-  if (e.target.tagName === "IMG" && e.target.getAttribute("data-img"))
-    openImageViewer(e.target);
+$("imgBubbleDelete").addEventListener("click", () => {
+  const img = bubbleImg;
+  hideImgBubble();
+  if (img) deleteImageElement(img);
 });
+$("imgBubbleView").addEventListener("click", () => {
+  const img = bubbleImg;
+  hideImgBubble();
+  if (img) openImageViewer(img);
+});
+document.addEventListener("touchstart", e => {
+  if (!$("imgBubble").classList.contains("show")) return;
+  if (e.target.closest && e.target.closest("#imgBubble")) return;
+  if (e.target === bubbleImg) return;
+  hideImgBubble();
+}, {passive: true});
+window.addEventListener("scroll", hideImgBubble, {passive: true});
+window.addEventListener("resize", hideImgBubble);
 
 /* ===== boot ===== */
 (function boot(){
