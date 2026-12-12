@@ -2328,12 +2328,27 @@ editor.addEventListener("touchmove", e => {
     longPressPos = null;
   }
 }, {passive: true});
-["touchend","touchcancel"].forEach(ev =>
-  editor.addEventListener(ev, () => {
-    clearTimeout(longPressTimer);
-    longPressImg = null;
-    longPressPos = null;
-  }, {passive: true}));
+editor.addEventListener("touchend", e => {
+  clearTimeout(longPressTimer);
+  const img = longPressImg, pos = longPressPos;
+  longPressImg = null;
+  longPressPos = null;
+  if (!img || !pos) return;
+  const t = e.changedTouches[0];
+  if (Math.hypot(t.clientX - pos.x, t.clientY - pos.y) > 12) return;
+  /* A tap on an image: show the bubble, and stop the editor from
+     taking focus (which pops the keyboard and scrolls the page). */
+  e.preventDefault();
+  editor.querySelectorAll("img.selected").forEach(i => i.classList.remove("selected"));
+  img.classList.add("selected");
+  if (document.activeElement === editor) editor.blur();
+  showImgBubble(img, t.clientX, t.clientY);
+}, {passive: false});
+editor.addEventListener("touchcancel", () => {
+  clearTimeout(longPressTimer);
+  longPressImg = null;
+  longPressPos = null;
+}, {passive: true});
 editor.addEventListener("contextmenu", e => {
   if (e.target.tagName === "IMG" && e.target.getAttribute("data-img"))
     e.preventDefault();
@@ -2352,16 +2367,24 @@ editor.addEventListener("dblclick", e => {
 
 /* ===== image bubble menu (mobile tap) ===== */
 let bubbleImg = null;
-function showImgBubble(img){
+function showImgBubble(img, tapX, tapY){
   bubbleImg = img;
   const bubble = $("imgBubble");
   bubble.classList.add("show");
   const r = img.getBoundingClientRect();
   const bw = bubble.offsetWidth, bh = bubble.offsetHeight;
-  let left = r.left + r.width / 2 - bw / 2;
+  const cx = tapX != null ? tapX : r.left + r.width / 2;
+  let left = cx - bw / 2;
   left = Math.max(8, Math.min(left, window.innerWidth - bw - 8));
-  let top = r.top - bh - 10;
-  if (top < 8) top = Math.min(r.bottom + 10, window.innerHeight - bh - 8);
+  let top;
+  if (tapY != null){
+    top = tapY - bh - 14;
+    if (top < 8) top = tapY + 14;
+  }else{
+    top = r.top - bh - 10;
+    if (top < 8) top = r.bottom + 10;
+  }
+  top = Math.max(8, Math.min(top, window.innerHeight - bh - 8));
   bubble.style.left = left + "px";
   bubble.style.top = top + "px";
 }
@@ -2421,8 +2444,12 @@ document.addEventListener("touchstart", e => {
   if (e.target === bubbleImg) return;
   hideImgBubble();
 }, {passive: true});
-window.addEventListener("scroll", hideImgBubble, {passive: true});
-window.addEventListener("resize", hideImgBubble);
+window.addEventListener("scroll", () => {
+  if (bubbleImg) showImgBubble(bubbleImg);
+}, {passive: true});
+window.addEventListener("resize", () => {
+  if (bubbleImg) showImgBubble(bubbleImg);
+});
 
 /* ===== boot ===== */
 (function boot(){
