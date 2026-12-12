@@ -1676,9 +1676,16 @@ editor.addEventListener("paste", e => {
          the image then replaces it in place instead of landing at the end. */
       const frag = cleanNode(doc.body);
       const phs = [...frag.querySelectorAll("[data-paste-img]")];
+      /* Right-click "copy image" puts BOTH the image file and an <img>
+         pointing at the original site in the clipboard. Fetching that
+         URL cross-origin can hang or be blocked, leaving the
+         placeholder spinning — while the file itself is right there.
+         Prefer clipboard files when they cover the HTML images. */
+      const useFiles = imgFiles.length && pending.length <= imgFiles.length;
+      if (useFiles) phs.forEach(ph => ph.remove());
       insertNodeAtCaret(frag);
       normalizeImages();
-      pending.forEach(async (p, i) => {
+      (useFiles ? [] : pending).forEach(async (p, i) => {
         const ph = phs[i];
         try{
           const ctrl = new AbortController();
@@ -1717,7 +1724,7 @@ editor.addEventListener("paste", e => {
         }
         markDirty();
       });
-      imgFiles.forEach(f => insertImageFile(f));
+      if (useFiles || !pending.length) imgFiles.forEach(f => insertImageFile(f));
       resolveImages(editor);
       markDirty();
       return;
