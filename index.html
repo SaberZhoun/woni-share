@@ -1832,6 +1832,7 @@ async function insertImageFile(rawFile, existingPlaceholder){
     const img = document.createElement("img");
     img.setAttribute("data-img", record.id);
     img.alt = rawFile.name || "图片";
+    img.draggable = false;
     img.src = URL.createObjectURL(file);
     cacheSet(imgUrlCache, record.id, img.src, u => URL.revokeObjectURL(u));
     const tail = document.createElement("p");
@@ -1984,7 +1985,17 @@ editor.addEventListener("drop", e => {
   document.addEventListener(ev, e => e.preventDefault()));
 editor.addEventListener("click", e => {
   editor.querySelectorAll("img.selected").forEach(i => i.classList.remove("selected"));
-  if (e.target.tagName === "IMG"){ e.target.classList.add("selected"); return; }
+  if (e.target.tagName === "IMG"){
+    /* On touch devices a tap opens the viewer directly: long-press
+       inside contenteditable is hijacked by iOS text selection. */
+    if (window.matchMedia("(pointer: coarse)").matches
+        && e.target.getAttribute("data-img")){
+      openImageViewer(e.target);
+      return;
+    }
+    e.target.classList.add("selected");
+    return;
+  }
   /* Clicking the blank area above/below an image: give the user a fresh
      line there instead of leaving them wondering where to type. */
   if (e.target === editor){
@@ -2287,27 +2298,61 @@ $("imgViewerSave").addEventListener("click", async () => {
 });
 /* Long-press (touch) or double-click (mouse) opens the viewer.
    A plain click still selects the image for copying. */
-let longPressTimer = null, longPressImg = null;
+let longPressTimer = null, longPressImg = null, longPressPos = null;
 editor.addEventListener("touchstart", e => {
   const img = e.target.tagName === "IMG" ? e.target : null;
   if (!img || !img.getAttribute("data-img")) return;
   longPressImg = img;
+  longPressPos = {x: e.touches[0].clientX, y: e.touches[0].clientY};
   clearTimeout(longPressTimer);
   longPressTimer = setTimeout(() => {
     if (longPressImg === img){
+      const sel = getSelection();
+      if (sel) sel.removeAllRanges();
       if (navigator.vibrate) navigator.vibrate(10);
       openImageViewer(img);
     }
-  }, 480);
+  }, 420);
 }, {passive: true});
-["touchmove","touchend","touchcancel"].forEach(ev =>
+editor.addEventListener("touchmove", e => {
+  if (!longPressPos) return;
+  const dx = e.touches[0].clientX - longPressPos.x;
+  const dy = e.touches[0].clientY - longPressPos.y;
+  if (Math.hypot(dx, dy) > 12){
+    clearTimeout(longPressTimer);
+    longPressImg = null;
+    longPressPos = null;
+  }
+}, {passive: true});
+["touchend","touchcancel"].forEach(ev =>
   editor.addEventListener(ev, () => {
     clearTimeout(longPressTimer);
     longPressImg = null;
+    longPressPos = null;
   }, {passive: true}));
 editor.addEventListener("contextmenu", e => {
   if (e.target.tagName === "IMG" && e.target.getAttribute("data-img"))
     e.preventDefault();
+});
+editor.addEventListener("keydown", e => {
+  if (e.key !== "Backspace" && e.key !== "Delete") return;
+  const img = editor.querySelector("img.selected");
+  if (!img) return;
+  e.preventDefault();
+  const id = img.getAttribute("data-img");
+  const next = img.nextElementSibling;
+  img.remove();
+  normalizeImages();
+  if (next && next.classList.contains("img-guard")) placeCaretIn(next);
+  markDirty();
+  if (id){
+    api("/api/images/" + encodeURIComponent(id), {method: "DELETE"})
+      .catch(() => {});
+    const url = imgUrlCache.get(id);
+    if (url) URL.revokeObjectURL(url);
+    imgUrlCache.delete(id); imgDataCache.delete(id); imgBlobCache.delete(id);
+  }
+  toast("图片已删除。");
 });
 editor.addEventListener("dblclick", e => {
   if (e.target.tagName === "IMG" && e.target.getAttribute("data-img"))
