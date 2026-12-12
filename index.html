@@ -28,7 +28,7 @@
   }
   *{margin:0;padding:0;box-sizing:border-box}
   html{-webkit-text-size-adjust:100%}
-  body{font-family:var(--font);color:var(--ink);background:var(--mist);min-height:100dvh}
+  body{touch-action:manipulation;font-family:var(--font);color:var(--ink);background:var(--mist);min-height:100dvh}
   ::selection{background:#CFE3D8}
   button{font-family:inherit;cursor:pointer}
   button:focus-visible,[tabindex]:focus-visible{outline:2.5px solid rgba(30,91,74,.55);outline-offset:2px}
@@ -238,7 +238,7 @@
      and the image expands to full screen. */
   .img-viewer-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none}
   
-  .img-viewer-stage img{max-width:calc(100% - 128px);max-height:calc(100% - 108px);object-fit:contain;transition:max-width .38s cubic-bezier(.32,.72,.24,1),max-height .38s cubic-bezier(.32,.72,.24,1);transform-origin:center center;will-change:transform;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
+  .img-viewer-stage img{max-width:calc(100% - 128px);max-height:calc(100% - 108px);object-fit:contain;transition:max-width .38s cubic-bezier(.32,.72,.24,1),max-height .38s cubic-bezier(.32,.72,.24,1);transform-origin:center center;will-change:transform;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
   .img-viewer.chrome-hidden .img-viewer-stage img{max-width:100%;max-height:100%}
   .img-viewer-bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:18px;padding:14px 18px calc(14px + env(safe-area-inset-bottom));color:#fff;transition:transform .38s cubic-bezier(.32,.72,.24,1),opacity .3s}
   .img-viewer.chrome-hidden .img-viewer-bar{transform:translateY(110%);opacity:0;pointer-events:none}
@@ -1166,7 +1166,7 @@ function applyFilesEntryPreference(){
   document.querySelectorAll("[data-pref]").forEach(b =>
     b.setAttribute("aria-checked", String(b.dataset.pref === pref)));
 }
-filesHead.addEventListener("click", () => setFilesOpen(!filesPanel.classList.contains("open")));
+filesHead.addEventListener("click", () => setFilesOpen(!filesPanel.classList.contains("show")));
 document.querySelectorAll("[data-pref]").forEach(b => b.addEventListener("click", () => {
   safeSet(filesPrefKey(), b.dataset.pref);
   applyFilesEntryPreference();
@@ -2743,6 +2743,13 @@ $("focusModeBtn").addEventListener("click", () => {
   $("focusModeLabel").textContent = on ? "退出专注" : "专注模式";
   if (on) editor.focus();
 });
+
+/* Page itself never zooms (iOS ignores user-scalable=no); only the
+   image viewer scales its image. */
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("touchmove", e => {
+  if (e.touches.length > 1 && !$("imgViewer").classList.contains("show")) e.preventDefault();
+}, {passive: false});
 
 /* ===== boot ===== */
 (function boot(){
