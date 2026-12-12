@@ -193,14 +193,14 @@
   .editor img.selected{outline:2.5px solid var(--pine);outline-offset:2px}
   .editor img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
   /* image viewer overlay */
-  .img-viewer{position:fixed;inset:0;background:rgba(10,16,13,.96);display:none;z-index:90}
+  .img-viewer{position:fixed;inset:0;height:100dvh;background:#0A100D;display:none;z-index:90;overscroll-behavior:contain}
   .img-viewer.show{display:block}
   /* Stage reserves left/right/bottom zones for controls so nothing
      overlays the image; tapping the image slides the zones away
      and the image expands to full screen. */
-  .img-viewer-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:pan-y;padding:16px 64px 92px;transition:padding .38s cubic-bezier(.32,.72,.24,1)}
+  .img-viewer-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;padding:16px 64px 92px;transition:padding .38s cubic-bezier(.32,.72,.24,1)}
   .img-viewer.chrome-hidden .img-viewer-stage{padding:0}
-  .img-viewer-stage img{max-width:100%;max-height:100%;object-fit:contain;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
+  .img-viewer-stage img{max-width:100%;max-height:100%;object-fit:contain;transform-origin:center center;will-change:transform;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
   .img-viewer-bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:18px;padding:14px 18px calc(14px + env(safe-area-inset-bottom));color:#fff;transition:transform .38s cubic-bezier(.32,.72,.24,1),opacity .3s}
   .img-viewer.chrome-hidden .img-viewer-bar{transform:translateY(110%);opacity:0;pointer-events:none}
   .img-viewer-count{font-size:15px;font-variant-numeric:tabular-nums;min-width:64px;text-align:center}
@@ -2258,6 +2258,7 @@ function viewerShow(i){
     cacheSet(imgUrlCache, id, url, u => URL.revokeObjectURL(u));
     if (viewerIds[viewerIndex] === id) img.src = url;
   }).catch(() => toast("图片加载失败，请重试。"));
+  resetViewerZoom();
   $("imgViewerCount").textContent = (viewerIndex + 1) + "/" + viewerIds.length;
   $("imgViewerPrev").disabled = viewerIndex === 0;
   $("imgViewerNext").disabled = viewerIndex === viewerIds.length - 1;
@@ -2269,9 +2270,24 @@ function openImageViewer(startImg){
   const start = Math.max(0, imgs.indexOf(startImg));
   $("imgViewer").classList.remove("chrome-hidden");
   $("imgViewer").classList.add("show");
+  viewerScrollY = window.scrollY;
+  document.documentElement.style.overflow = "hidden";
+  document.body.style.position = "fixed";
+  document.body.style.top = (-viewerScrollY) + "px";
+  document.body.style.left = "0";
+  document.body.style.right = "0";
   viewerShow(start);
 }
-function closeImageViewer(){ $("imgViewer").classList.remove("show"); }
+let viewerScrollY = 0;
+function closeImageViewer(){
+  $("imgViewer").classList.remove("show");
+  document.documentElement.style.overflow = "";
+  document.body.style.position = "";
+  document.body.style.top = "";
+  document.body.style.left = "";
+  document.body.style.right = "";
+  window.scrollTo(0, viewerScrollY);
+}
 $("imgViewerDone").addEventListener("click", closeImageViewer);
 $("imgViewerPrev").addEventListener("click", () => viewerShow(viewerIndex - 1));
 $("imgViewerNext").addEventListener("click", () => viewerShow(viewerIndex + 1));
@@ -2282,35 +2298,110 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowRight") viewerShow(viewerIndex + 1);
 });
 /* swipe left/right on the stage */
-let viewerTouchX = null;
-let viewerTouchY = null, viewerTouchT = 0;
-$("imgViewerStage").addEventListener("touchstart", e => {
-  viewerTouchX = e.touches[0].clientX;
-  viewerTouchY = e.touches[0].clientY;
-  viewerTouchT = Date.now();
-}, {passive: true});
-$("imgViewerStage").addEventListener("touchend", e => {
-  if (viewerTouchX === null) return;
-  const dx = e.changedTouches[0].clientX - viewerTouchX;
-  const dy = e.changedTouches[0].clientY - viewerTouchY;
-  const dt = Date.now() - viewerTouchT;
-  viewerTouchX = null;
-  viewerTouchY = null;
-  if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy)){
+/* Pinch zoom + pan + swipe + tap, all pointer-based. */
+let vScale = 1, vTx = 0, vTy = 0;
+const vPointers = new Map();
+let vPinchDist = 0, vPinchScale = 1, vLastX = 0, vLastY = 0;
+let vDownX = 0, vDownY = 0, vDownT = 0, vMoved = false, vTapTimer = null, vLastTapT = 0;
+function applyViewerTransform(animate){
+  const img = $("imgViewerImg");
+  img.style.transition = animate ? "transform .28s cubic-bezier(.32,.72,.24,1)" : "none";
+  img.style.transform = "translate(" + vTx + "px," + vTy + "px) scale(" + vScale + ")";
+}
+function resetViewerZoom(){
+  vScale = 1; vTx = 0; vTy = 0;
+  applyViewerTransform(false);
+}
+function clampViewerPan(){
+  const img = $("imgViewerImg");
+  const maxX = Math.max(0, (img.offsetWidth * vScale - $("imgViewerStage").clientWidth) / 2 + 40);
+  const maxY = Math.max(0, (img.offsetHeight * vScale - $("imgViewerStage").clientHeight) / 2 + 40);
+  vTx = Math.max(-maxX, Math.min(maxX, vTx));
+  vTy = Math.max(-maxY, Math.min(maxY, vTy));
+}
+const vStage = $("imgViewerStage");
+vStage.addEventListener("pointerdown", e => {
+  vStage.setPointerCapture(e.pointerId);
+  vPointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (vPointers.size === 1){
+    vDownX = vLastX = e.clientX;
+    vDownY = vLastY = e.clientY;
+    vDownT = Date.now();
+    vMoved = false;
+  }else if (vPointers.size === 2){
+    const pts = [...vPointers.values()];
+    vPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    vPinchScale = vScale;
+    vMoved = true;
+    clearTimeout(vTapTimer);
+  }
+});
+vStage.addEventListener("pointermove", e => {
+  if (!vPointers.has(e.pointerId)) return;
+  vPointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (vPointers.size === 2){
+    const pts = [...vPointers.values()];
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (vPinchDist > 0){
+      vScale = Math.max(1, Math.min(4, vPinchScale * dist / vPinchDist));
+      if (vScale === 1){ vTx = 0; vTy = 0; }
+      clampViewerPan();
+      applyViewerTransform(false);
+    }
+    return;
+  }
+  if (vPointers.size !== 1) return;
+  const dx = e.clientX - vLastX, dy = e.clientY - vLastY;
+  vLastX = e.clientX; vLastY = e.clientY;
+  if (Math.hypot(e.clientX - vDownX, e.clientY - vDownY) > 10) vMoved = true;
+  if (vScale > 1 && vMoved){
+    vTx += dx; vTy += dy;
+    clampViewerPan();
+    applyViewerTransform(false);
+  }
+});
+function vPointerEnd(e){
+  const wasPinching = vPointers.size === 2;
+  vPointers.delete(e.pointerId);
+  if (wasPinching){
+    if (vScale <= 1.02) resetViewerZoom();
+    else { clampViewerPan(); applyViewerTransform(true); }
+    return;
+  }
+  if (vPointers.size !== 0) return;
+  const dx = e.clientX - vDownX, dy = e.clientY - vDownY;
+  const dt = Date.now() - vDownT;
+  if (vScale === 1 && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy)){
     viewerShow(viewerIndex + (dx < 0 ? 1 : -1));
     return;
   }
-  /* A short tap toggles the control zones (long-press still saves). */
-  if (Math.hypot(dx, dy) < 12 && dt < 350){
-    $("imgViewer").classList.toggle("chrome-hidden");
+  if (!vMoved && dt < 350){
+    const now = Date.now();
+    if (now - vLastTapT < 320){
+      /* double tap: zoom toggle */
+      clearTimeout(vTapTimer);
+      vLastTapT = 0;
+      if (vScale > 1) resetViewerZoom();
+      else { vScale = 2.2; clampViewerPan(); applyViewerTransform(true); }
+      return;
+    }
+    vLastTapT = now;
+    clearTimeout(vTapTimer);
+    vTapTimer = setTimeout(() => {
+      $("imgViewer").classList.toggle("chrome-hidden");
+    }, 320);
   }
-}, {passive: true});
-/* Desktop: click toggles too. */
-$("imgViewerImg").addEventListener("click", () => {
-  if (!window.matchMedia("(pointer: coarse)").matches){
-    $("imgViewer").classList.toggle("chrome-hidden");
-  }
-});
+}
+vStage.addEventListener("pointerup", vPointerEnd);
+vStage.addEventListener("pointercancel", e => { vPointers.delete(e.pointerId); });
+/* Desktop wheel zoom */
+vStage.addEventListener("wheel", e => {
+  e.preventDefault();
+  vScale = Math.max(1, Math.min(4, vScale * (e.deltaY < 0 ? 1.12 : 0.89)));
+  if (vScale === 1){ vTx = 0; vTy = 0; }
+  clampViewerPan();
+  applyViewerTransform(false);
+}, {passive: false});
 $("imgViewerSave").addEventListener("click", async () => {
   const id = viewerIds[viewerIndex];
   if (!id) return;
