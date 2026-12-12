@@ -192,6 +192,13 @@
   }
   .toolbar{transition:transform .45s cubic-bezier(.32,.72,.24,1)}
   body.focus-mode .editor{flex:1;overflow-y:auto;min-height:0}
+  @media (max-width:520px){
+    .toolbar{gap:2px;padding:7px 8px}
+    .tool{min-width:34px;height:36px;padding:0 6px}
+    .tool-sep{margin:0 3px}
+    .tool.insert-img,.tool.focus-mode-btn{padding:0 11px;font-size:13px;gap:5px}
+    .tool.focus-mode-btn{margin-left:6px}
+  }
   .tool-sep{width:1px;height:22px;background:var(--line);margin:0 6px;flex:none}
 
   .editor{
