@@ -408,7 +408,7 @@
   /* ---- page + cards ---- */
   .wrap{gap:14px;padding-top:16px}
   .panel{border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
-  .wrap .panel{animation:riseIn .55s var(--spring) both}
+  .wrap .panel{animation:riseIn .55s var(--spring) backwards}
   .wrap .panel:nth-of-type(2){animation-delay:.06s}
   @keyframes riseIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
   body.focus-mode .panel[aria-label="共享内容"]{animation:focusIn .45s var(--spring)}
@@ -635,7 +635,6 @@
 
   body:not(.focus-mode) .toolbar.pinned{
     position:fixed;top:0;left:14px;right:14px;z-index:70;
-    border-radius:0 0 16px 16px;
   }
   @media (min-width:900px){
     body:not(.focus-mode) .toolbar.pinned{
@@ -3184,8 +3183,8 @@ document.addEventListener("touchmove", e => {
       return;
     }
     bar.classList.add("pinned");
-    const top = bar.getBoundingClientRect().top;
-    const next = dy - top;
+    const next = focus ? dy - bar.getBoundingClientRect().top
+                       : Math.round(vv.offsetTop);
     if (Math.abs(next - dy) > 0.5){
       dy = next;
       bar.style.transform = dy ? "translateY(" + dy + "px)" : "";
