@@ -3147,15 +3147,23 @@ document.addEventListener("touchmove", e => {
   const marker = document.createElement("div");
   marker.setAttribute("aria-hidden", "true");
   bar.parentNode.insertBefore(marker, bar);
-  let dy = 0;
+  let dy = 0, pinned = false, kbOpen = false;
   const active = () => document.body.classList.contains("focus-mode") ||
                        document.activeElement === editor;
   function place(){
+    /* Hysteresis on both thresholds: Safari's own bars collapse and
+       expand while scrolling, which made the raw conditions flip
+       every few frames — pin/unpin flicker. Latch each state. */
     const kb = document.documentElement.clientHeight - vv.height;
+    if (kb > 90) kbOpen = true;
+    else if (kb < 40) kbOpen = false;
     const focus = document.body.classList.contains("focus-mode");
-    const pin = focus ||
-      (document.activeElement === editor && kb > 90 &&
-       marker.getBoundingClientRect().top < 0);
+    const markerTop = marker.getBoundingClientRect().top;
+    if (focus) pinned = true;
+    else if (document.activeElement !== editor || !kbOpen) pinned = false;
+    else if (!pinned && markerTop < -4) pinned = true;
+    else if (pinned && markerTop > 48) pinned = false;
+    const pin = pinned;
     if (!pin){
       if (dy){ dy = 0; bar.style.transform = ""; }
       bar.classList.remove("pinned");
