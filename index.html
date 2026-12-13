@@ -3150,7 +3150,7 @@ document.addEventListener("touchmove", e => {
   const marker = document.createElement("div");
   marker.setAttribute("aria-hidden", "true");
   bar.parentNode.insertBefore(marker, bar);
-  let dy = 0, pinned = false, kbOpen = false, stickyTop = 0, lastOffsetTop = -1;
+  let dy = 0, pinned = false, kbOpen = false, stickyTop = 0, lastOffsetTop = -1, pinAt = 0;
   const active = () => document.body.classList.contains("focus-mode") ||
                        document.activeElement === editor;
   function place(){
@@ -3164,7 +3164,9 @@ document.addEventListener("touchmove", e => {
     const markerTop = marker.getBoundingClientRect().top;
     if (focus) pinned = true;
     else if (document.activeElement !== editor || !kbOpen) pinned = false;
-    else if (!pinned && markerTop < -4) pinned = true;
+    else if (!pinned && markerTop < -4){
+      pinned = true; pinAt = Date.now(); lastOffsetTop = -1;
+    }
     else if (pinned && markerTop >= 0) pinned = false;
     const pin = pinned;
     marker.style.height = "0px";
@@ -3175,7 +3177,11 @@ document.addEventListener("touchmove", e => {
          sticks at the visible top instead of above it. The offset is
          measured closed-loop and held constant during page scroll. */
       if (pin){
-        if (vv.offsetTop !== lastOffsetTop){
+        /* Calibrate only in the brief window after pinning / tapping
+           a new caret spot, while the keyboard pan settles. During
+           page scroll the offset is held constant — adjusting it
+           mid-scroll is exactly the visible jitter. */
+        if (Date.now() - pinAt < 900 && vv.offsetTop !== lastOffsetTop){
           lastOffsetTop = vv.offsetTop;
           stickyTop += -bar.getBoundingClientRect().top;
           bar.style.top = stickyTop + "px";
@@ -3220,6 +3226,7 @@ document.addEventListener("touchmove", e => {
   editor.addEventListener("focus", kick);
   editor.addEventListener("blur", () => setTimeout(kick, 60));
   editor.addEventListener("scroll", kick, {passive:true});
+  editor.addEventListener("pointerup", () => { pinAt = Date.now(); lastOffsetTop = -1; kick(); });
   document.addEventListener("selectionchange", kick);
   new MutationObserver(kick).observe(document.body,
     {attributes:true, attributeFilter:["class"]});
