@@ -2782,10 +2782,14 @@ document.addEventListener("touchmove", e => {
   const bar = document.querySelector(".toolbar");
   const vv = window.visualViewport;
   if (!bar || !vv) return;
+  let naturalTop = 0;
   function place(){
     const kb = window.innerHeight - vv.height;
     const editing = document.activeElement === editor;
-    if (editing && kb > 90){
+    if (!bar.classList.contains("kb"))
+      naturalTop = bar.getBoundingClientRect().top + window.scrollY;
+    const pastBar = window.scrollY + vv.offsetTop >= naturalTop;
+    if (editing && kb > 90 && pastBar){
       bar.classList.add("kb");
       bar.style.bottom = "auto";
       bar.style.top = vv.offsetTop + "px";
