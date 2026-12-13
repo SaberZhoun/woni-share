@@ -625,6 +625,8 @@
     position:relative;top:auto;z-index:2;flex:none;
   }
   body.focus-mode .editor{flex:1 1 auto;min-height:0;overflow-y:auto}
+
+  body.focus-mode .toolbar{transition:none;will-change:transform}
 </style>
 </head>
 <body>
@@ -3123,6 +3125,35 @@ document.addEventListener("touchmove", e => {
   const viewerOpen = $("imgViewer").classList.contains("show");
   if (viewerOpen || e.touches.length > 1) e.preventDefault();
 }, {passive: false});
+
+/* Focus mode + keyboard: iOS pans the visual viewport to the caret,
+   leaving the fixed panel's toolbar above the visible area. Measure
+   where the toolbar actually is and translate it back to the visible
+   top — closed-loop, so it does not depend on offsetTop semantics. */
+(function(){
+  const bar = document.querySelector(".toolbar");
+  const vv = window.visualViewport;
+  if (!bar || !vv) return;
+  let dy = 0;
+  function place(){
+    if (!document.body.classList.contains("focus-mode")){
+      if (dy){ dy = 0; bar.style.transform = ""; }
+      return;
+    }
+    const top = bar.getBoundingClientRect().top;
+    const next = dy - top;
+    if (Math.abs(next - dy) > 0.5){
+      dy = next;
+      bar.style.transform = dy ? "translateY(" + dy + "px)" : "";
+    }
+  }
+  vv.addEventListener("resize", place);
+  vv.addEventListener("scroll", place);
+  window.addEventListener("scroll", place, {passive:true});
+  editor.addEventListener("focus", () => setTimeout(place, 80));
+  new MutationObserver(place).observe(document.body,
+    {attributes:true, attributeFilter:["class"]});
+})();
 
 /* ===== boot ===== */
 (function boot(){
