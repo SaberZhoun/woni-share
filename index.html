@@ -2788,8 +2788,8 @@ document.addEventListener("touchmove", e => {
     if (editing && kb > 90){
       bar.classList.add("kb");
       bar.style.top = "auto";
-      bar.style.bottom = kb + "px";
-      bar.style.transform = "translateY(" + vv.offsetTop + "px)";
+      bar.style.bottom = "0px";
+      bar.style.transform = "";
     }else{
       bar.classList.remove("kb");
       bar.style.bottom = "";
