@@ -3085,37 +3085,6 @@ document.addEventListener("touchmove", e => {
   if (viewerOpen || e.touches.length > 1) e.preventDefault();
 }, {passive: false});
 
-/* Keyboard open on mobile: pin the toolbar to the visual top while
-   editing, but only once its natural spot has scrolled past. */
-(function(){
-  const bar = document.querySelector(".toolbar");
-  const vv = window.visualViewport;
-  if (!bar || !vv) return;
-  let naturalTop = 0;
-  function place(){
-    const kb = window.innerHeight - vv.height;
-    const editing = document.activeElement === editor;
-    if (!bar.classList.contains("kb"))
-      naturalTop = bar.getBoundingClientRect().top + window.scrollY;
-    const pastBar = window.scrollY + vv.offsetTop >= naturalTop;
-    if (editing && kb > 90 && pastBar){
-      bar.classList.add("kb");
-      bar.style.bottom = "auto";
-      bar.style.top = "0px";
-      bar.style.transform = "";
-    }else{
-      bar.classList.remove("kb");
-      bar.style.bottom = "";
-      bar.style.top = "";
-      bar.style.transform = "";
-    }
-  }
-  vv.addEventListener("resize", place);
-  vv.addEventListener("scroll", place);
-  editor.addEventListener("focus", () => setTimeout(place, 60));
-  editor.addEventListener("blur", () => setTimeout(place, 60));
-})();
-
 /* ===== boot ===== */
 (function boot(){
   const s = getSession();
