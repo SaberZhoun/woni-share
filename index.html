@@ -495,7 +495,11 @@
   .tool.active svg{stroke:var(--pine-deep)}
   .tool-sep{background:rgba(23,33,29,.12)}
   .toolbar.kb{
-    background:rgba(248,250,248,.9);
+    position:fixed;top:0;left:0;right:0;z-index:70;
+    padding-left:max(14px,calc((100% - 872px)/2));
+    padding-right:max(14px,calc((100% - 872px)/2));
+    padding-top:calc(8px + env(safe-area-inset-top));
+    background:rgba(248,250,248,.94);
     box-shadow:0 10px 30px -14px rgba(18,32,25,.4);
   }
 
@@ -3080,6 +3084,44 @@ document.addEventListener("touchmove", e => {
   const viewerOpen = $("imgViewer").classList.contains("show");
   if (viewerOpen || e.touches.length > 1) e.preventDefault();
 }, {passive: false});
+
+/* Editing with the keyboard up: iOS pans the visual viewport, so a
+   sticky toolbar sticks to the layout top and its first row slides
+   off-screen. When the toolbar's natural spot scrolls above the
+   screen, pin it fixed at the visual top (fixed already tracks the
+   visual viewport in Safari — no offsetTop arithmetic). A same-height
+   placeholder holds its flow space, so content never shifts; it only
+   becomes visible again exactly when we unpin. */
+(function(){
+  const bar = document.querySelector(".toolbar");
+  const vv = window.visualViewport;
+  if (!bar || !vv) return;
+  const spacer = document.createElement("div");
+  spacer.setAttribute("aria-hidden", "true");
+  bar.parentNode.insertBefore(spacer, bar);
+  let pinned = false;
+  function place(){
+    const kb = window.innerHeight - vv.height;
+    const editing = document.activeElement === editor &&
+                    !document.body.classList.contains("focus-mode");
+    if (pinned){
+      if (!editing || kb <= 90 || spacer.getBoundingClientRect().top >= 0){
+        bar.classList.remove("kb");
+        spacer.style.height = "0px";
+        pinned = false;
+      }
+    }else if (editing && kb > 90 && bar.getBoundingClientRect().top < 0){
+      spacer.style.height = bar.offsetHeight + "px";
+      bar.classList.add("kb");
+      pinned = true;
+    }
+  }
+  vv.addEventListener("resize", place);
+  vv.addEventListener("scroll", place);
+  window.addEventListener("scroll", place, {passive:true});
+  editor.addEventListener("focus", () => setTimeout(place, 60));
+  editor.addEventListener("blur", () => setTimeout(place, 60));
+})();
 
 /* ===== boot ===== */
 (function boot(){
