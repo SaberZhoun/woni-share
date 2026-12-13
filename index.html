@@ -633,30 +633,8 @@
     box-shadow:0 12px 28px -16px rgba(18,32,25,.45);
   }
 
-  body:not(.focus-mode) .toolbar.pinned{
-    position:fixed;top:0;left:14px;right:14px;z-index:70;
-  }
-  @media (min-width:900px){
-    body:not(.focus-mode) .toolbar.pinned{
-      left:calc(50% - 436px);right:calc(50% - 436px);
-    }
-  }
+  body:not(.focus-mode) .toolbar.pinned{z-index:70}
 
-  /* Editing with keyboard up (normal mode): same architecture as
-     focus mode — panel fixed to the dynamic viewport, toolbar on
-     top, only the editor scrolls. Page scroll is what made every
-     pinning scheme jitter; removing it removes the jitter. */
-  body.editing-pin{overflow:hidden}
-  body.editing-pin .panel[aria-label="共享内容"]{
-    position:fixed;inset:0;height:100dvh;max-height:100dvh;z-index:80;
-    margin:0;border:none;border-radius:0;box-shadow:none;
-    display:flex;flex-direction:column;background:var(--sheet);
-  }
-  body.editing-pin .toolbar{
-    position:relative;top:auto;z-index:2;flex:none;transition:none;
-    padding-top:calc(6px + env(safe-area-inset-top));
-  }
-  body.editing-pin .editor{flex:1 1 auto;min-height:0;overflow-y:auto}
 </style>
 </head>
 <body>
@@ -3172,7 +3150,7 @@ document.addEventListener("touchmove", e => {
   const marker = document.createElement("div");
   marker.setAttribute("aria-hidden", "true");
   bar.parentNode.insertBefore(marker, bar);
-  let dy = 0, pinned = false, kbOpen = false, preEditScrollY = 0;
+  let dy = 0, pinned = false, kbOpen = false, stickyTop = 0, lastOffsetTop = -1;
   const active = () => document.body.classList.contains("focus-mode") ||
                        document.activeElement === editor;
   function place(){
@@ -3183,20 +3161,32 @@ document.addEventListener("touchmove", e => {
     if (kb > 90) kbOpen = true;
     else if (kb < 40) kbOpen = false;
     const focus = document.body.classList.contains("focus-mode");
-    /* Normal-mode editing adopts the focus-mode layout while the
-       keyboard is up; restore page scroll position on exit. */
-    const wantPin = !focus && document.activeElement === editor && kbOpen;
-    const hasPin = document.body.classList.contains("editing-pin");
-    if (wantPin && !hasPin){
-      preEditScrollY = window.scrollY;
-      document.body.classList.add("editing-pin");
-    }else if (!wantPin && hasPin){
-      document.body.classList.remove("editing-pin");
-      requestAnimationFrame(() => window.scrollTo(0, preEditScrollY));
-    }
-    pinned = focus || wantPin;
+    const markerTop = marker.getBoundingClientRect().top;
+    if (focus) pinned = true;
+    else if (document.activeElement !== editor || !kbOpen) pinned = false;
+    else if (!pinned && markerTop < -4) pinned = true;
+    else if (pinned && markerTop >= 0) pinned = false;
     const pin = pinned;
     marker.style.height = "0px";
+    if (!focus){
+      /* Normal mode: keep the page and its context. The toolbar stays
+         sticky (compositor-stable, no jitter); we only adjust its
+         sticky top offset when the keyboard pans the viewport, so it
+         sticks at the visible top instead of above it. The offset is
+         measured closed-loop and held constant during page scroll. */
+      if (pin){
+        if (vv.offsetTop !== lastOffsetTop){
+          lastOffsetTop = vv.offsetTop;
+          stickyTop += -bar.getBoundingClientRect().top;
+          bar.style.top = stickyTop + "px";
+        }
+      }else if (stickyTop){
+        stickyTop = 0; lastOffsetTop = -1; bar.style.top = "";
+      }
+      if (dy){ dy = 0; bar.style.transform = ""; }
+      bar.classList.toggle("pinned", pin);
+      return;
+    }
     if (!pin){
       if (dy){ dy = 0; bar.style.transform = ""; }
       bar.classList.remove("pinned");
