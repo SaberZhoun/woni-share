@@ -2783,12 +2783,12 @@ document.addEventListener("touchmove", e => {
   const vv = window.visualViewport;
   if (!bar || !vv) return;
   function place(){
-    const kb = window.innerHeight - vv.height - vv.offsetTop;
+    const kb = window.innerHeight - vv.height;
     const editing = document.activeElement === editor;
     if (editing && kb > 90){
       bar.classList.add("kb");
-      bar.style.bottom = kb + "px";
-      bar.style.top = "auto";
+      bar.style.bottom = "auto";
+      bar.style.top = (vv.offsetTop + vv.height - bar.offsetHeight) + "px";
     }else{
       bar.classList.remove("kb");
       bar.style.bottom = "";
