@@ -3101,7 +3101,9 @@ document.addEventListener("touchmove", e => {
   bar.parentNode.insertBefore(spacer, bar);
   let pinned = false;
   function place(){
-    const kb = window.innerHeight - vv.height;
+    /* innerHeight shrinks with the keyboard on iOS, so it cannot
+       detect it; the layout viewport height (clientHeight) does not */
+    const kb = document.documentElement.clientHeight - vv.height;
     const editing = document.activeElement === editor &&
                     !document.body.classList.contains("focus-mode");
     if (pinned){
@@ -3110,7 +3112,7 @@ document.addEventListener("touchmove", e => {
         spacer.style.height = "0px";
         pinned = false;
       }
-    }else if (editing && kb > 90 && bar.getBoundingClientRect().top < 0){
+    }else if (editing && kb > 90 && spacer.getBoundingClientRect().top < 0){
       spacer.style.height = bar.offsetHeight + "px";
       bar.classList.add("kb");
       pinned = true;
