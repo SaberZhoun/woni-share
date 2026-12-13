@@ -632,6 +632,16 @@
     z-index:70;transition:none;will-change:transform;
     box-shadow:0 12px 28px -16px rgba(18,32,25,.45);
   }
+
+  body:not(.focus-mode) .toolbar.pinned{
+    position:fixed;top:0;left:14px;right:14px;z-index:70;
+    border-radius:0 0 16px 16px;
+  }
+  @media (min-width:900px){
+    body:not(.focus-mode) .toolbar.pinned{
+      left:calc(50% - 436px);right:calc(50% - 436px);
+    }
+  }
 </style>
 </head>
 <body>
@@ -3162,8 +3172,12 @@ document.addEventListener("touchmove", e => {
     if (focus) pinned = true;
     else if (document.activeElement !== editor || !kbOpen) pinned = false;
     else if (!pinned && markerTop < -4) pinned = true;
-    else if (pinned && markerTop > 48) pinned = false;
+    else if (pinned && markerTop >= 0) pinned = false;
     const pin = pinned;
+    /* Fixed toolbar leaves the flow; the marker holds its exact
+       height so content does not shift. Its region is off-screen
+       while pinned and refills exactly as we unpin. */
+    marker.style.height = (!focus && pin) ? bar.offsetHeight + "px" : "0px";
     if (!pin){
       if (dy){ dy = 0; bar.style.transform = ""; }
       bar.classList.remove("pinned");
