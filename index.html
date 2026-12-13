@@ -179,6 +179,11 @@
     transition:transform .45s cubic-bezier(.32,.72,.24,1);
   }
   .toolbar{transition:transform .45s cubic-bezier(.32,.72,.24,1)}
+  .toolbar.kb{
+    position:fixed;left:0;right:0;z-index:70;
+    border-top:1px solid var(--line);border-bottom:none;
+    box-shadow:0 -8px 24px -12px rgba(18,32,25,.35);
+  }
   body.focus-mode .editor{flex:1;overflow-y:auto;min-height:0}
   @media (max-width:520px){
     .editor-head{flex-wrap:nowrap;padding:14px 14px 11px;gap:7px}
@@ -2770,6 +2775,31 @@ document.addEventListener("touchmove", e => {
   const viewerOpen = $("imgViewer").classList.contains("show");
   if (viewerOpen || e.touches.length > 1) e.preventDefault();
 }, {passive: false});
+
+/* Keyboard open on mobile: dock the toolbar just above the keyboard
+   so formatting/insert stay reachable while typing. */
+(function(){
+  const bar = document.querySelector(".toolbar");
+  const vv = window.visualViewport;
+  if (!bar || !vv) return;
+  function place(){
+    const kb = window.innerHeight - vv.height - vv.offsetTop;
+    const editing = document.activeElement === editor;
+    if (editing && kb > 90){
+      bar.classList.add("kb");
+      bar.style.bottom = kb + "px";
+      bar.style.top = "auto";
+    }else{
+      bar.classList.remove("kb");
+      bar.style.bottom = "";
+      bar.style.top = "";
+    }
+  }
+  vv.addEventListener("resize", place);
+  vv.addEventListener("scroll", place);
+  editor.addEventListener("focus", () => setTimeout(place, 60));
+  editor.addEventListener("blur", () => setTimeout(place, 60));
+})();
 
 /* ===== boot ===== */
 (function boot(){
