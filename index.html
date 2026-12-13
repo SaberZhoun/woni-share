@@ -2787,8 +2787,8 @@ document.addEventListener("touchmove", e => {
     const editing = document.activeElement === editor;
     if (editing && kb > 90){
       bar.classList.add("kb");
-      bar.style.top = "auto";
-      bar.style.bottom = "0px";
+      bar.style.bottom = "auto";
+      bar.style.top = vv.offsetTop + "px";
       bar.style.transform = "";
     }else{
       bar.classList.remove("kb");
