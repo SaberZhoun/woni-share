@@ -627,6 +627,11 @@
   body.focus-mode .editor{flex:1 1 auto;min-height:0;overflow-y:auto}
 
   body.focus-mode .toolbar{transition:none;will-change:transform}
+
+  .toolbar.pinned{
+    z-index:70;transition:none;will-change:transform;
+    box-shadow:0 12px 28px -16px rgba(18,32,25,.45);
+  }
 </style>
 </head>
 <body>
@@ -3126,20 +3131,37 @@ document.addEventListener("touchmove", e => {
   if (viewerOpen || e.touches.length > 1) e.preventDefault();
 }, {passive: false});
 
-/* Focus mode + keyboard: iOS pans the visual viewport to the caret,
-   leaving the fixed panel's toolbar above the visible area. Measure
-   where the toolbar actually is and translate it back to the visible
-   top — closed-loop, so it does not depend on offsetTop semantics. */
+/* Toolbar pinning while editing (focus mode and normal mode alike):
+   iOS pans the visual viewport to the caret when the keyboard opens,
+   leaving the sticky toolbar above the visible area. Measure where
+   the toolbar actually is and translate it back to the visible top —
+   closed-loop, so it does not depend on offsetTop semantics, and a
+   transform never shifts the content underneath.
+   Normal mode: pin only once the toolbar's natural spot (the marker)
+   has scrolled above the visible top; scroll back up to it and the
+   toolbar returns to its place. Focus mode: always pinned. */
 (function(){
   const bar = document.querySelector(".toolbar");
   const vv = window.visualViewport;
   if (!bar || !vv) return;
+  const marker = document.createElement("div");
+  marker.setAttribute("aria-hidden", "true");
+  bar.parentNode.insertBefore(marker, bar);
   let dy = 0;
+  const active = () => document.body.classList.contains("focus-mode") ||
+                       document.activeElement === editor;
   function place(){
-    if (!document.body.classList.contains("focus-mode")){
+    const kb = document.documentElement.clientHeight - vv.height;
+    const focus = document.body.classList.contains("focus-mode");
+    const pin = focus ||
+      (document.activeElement === editor && kb > 90 &&
+       marker.getBoundingClientRect().top < 0);
+    if (!pin){
       if (dy){ dy = 0; bar.style.transform = ""; }
+      bar.classList.remove("pinned");
       return;
     }
+    bar.classList.add("pinned");
     const top = bar.getBoundingClientRect().top;
     const next = dy - top;
     if (Math.abs(next - dy) > 0.5){
@@ -3147,18 +3169,17 @@ document.addEventListener("touchmove", e => {
       bar.style.transform = dy ? "translateY(" + dy + "px)" : "";
     }
   }
-  /* Keyboard pan settles after the events fire, so while focus mode
-     is on, re-measure every frame; the loop stops on exit. */
+  /* Keyboard pan settles after the events fire, so while editing,
+     re-measure every frame; the loop stops when editing ends. */
   let looping = false;
   function loop(){
     place();
-    if (document.body.classList.contains("focus-mode"))
-      requestAnimationFrame(loop);
-    else looping = false;
+    if (active()) requestAnimationFrame(loop);
+    else { looping = false; place(); }
   }
   function kick(){
     place();
-    if (!looping && document.body.classList.contains("focus-mode")){
+    if (!looping && active()){
       looping = true;
       requestAnimationFrame(loop);
     }
@@ -3167,6 +3188,7 @@ document.addEventListener("touchmove", e => {
   vv.addEventListener("scroll", kick);
   window.addEventListener("scroll", kick, {passive:true});
   editor.addEventListener("focus", kick);
+  editor.addEventListener("blur", () => setTimeout(kick, 60));
   editor.addEventListener("scroll", kick, {passive:true});
   document.addEventListener("selectionchange", kick);
   new MutationObserver(kick).observe(document.body,
