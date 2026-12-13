@@ -2787,12 +2787,14 @@ document.addEventListener("touchmove", e => {
     const editing = document.activeElement === editor;
     if (editing && kb > 90){
       bar.classList.add("kb");
-      bar.style.bottom = "auto";
-      bar.style.top = (vv.height - bar.offsetHeight) + "px";
+      bar.style.top = "auto";
+      bar.style.bottom = kb + "px";
+      bar.style.transform = "translateY(" + vv.offsetTop + "px)";
     }else{
       bar.classList.remove("kb");
       bar.style.bottom = "";
       bar.style.top = "";
+      bar.style.transform = "";
     }
   }
   vv.addEventListener("resize", place);
