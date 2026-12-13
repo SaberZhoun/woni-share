@@ -905,9 +905,52 @@ const SVG_DL = '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-l
 const SVG_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg>';
 
 const $ = id => document.getElementById(id);
+let toastSeq = 0;
 function toast(msg){
-  const t = $("toast"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600);
+  const t = $("toast");
+  const seq = ++toastSeq;
+  clearTimeout(t._h);
+  const EASE = "cubic-bezier(.32,.72,0,1)";
+  const show = () => {
+    if (seq !== toastSeq) return;
+    const same = t.classList.contains("show") && t.textContent === msg;
+    t.textContent = msg;
+    t.classList.add("show");
+    if (same){
+      /* same message again: gentle pulse instead of re-entering */
+      t.animate([
+        {transform:"translate(-50%,0) scale(1)"},
+        {transform:"translate(-50%,0) scale(1.035)"},
+        {transform:"translate(-50%,0) scale(1)"}
+      ], {duration:320, easing:EASE});
+    }else{
+      t.animate([
+        {opacity:0, transform:"translate(-50%,16px) scale(.94)", filter:"blur(3px)"},
+        {opacity:1, transform:"translate(-50%,0) scale(1)", filter:"blur(0px)"}
+      ], {duration:430, easing:EASE});
+    }
+    t._h = setTimeout(() => {
+      if (seq !== toastSeq) return;
+      const out = t.animate([
+        {opacity:1, transform:"translate(-50%,0) scale(1)"},
+        {opacity:0, transform:"translate(-50%,10px) scale(.96)", filter:"blur(2px)"}
+      ], {duration:320, easing:EASE, fill:"forwards"});
+      out.onfinish = () => {
+        if (seq === toastSeq) t.classList.remove("show");
+        out.cancel();
+      };
+    }, 2600);
+  };
+  if (t.classList.contains("show") && t.textContent !== msg){
+    /* switching messages: old one lifts away, new one springs in */
+    const out = t.animate([
+      {opacity:1, transform:"translate(-50%,0) scale(1)"},
+      {opacity:0, transform:"translate(-50%,-9px) scale(.96)", filter:"blur(3px)"}
+    ], {duration:170, easing:"ease-in", fill:"forwards"});
+    out.onfinish = () => { out.cancel(); show(); };
+  }else{
+    show();
+  }
 }
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmtSize(n){
@@ -3043,23 +3086,43 @@ document.addEventListener("touchmove", e => {
   const bar = document.querySelector(".toolbar");
   const vv = window.visualViewport;
   if (!bar || !vv) return;
+  /* Placeholder keeps the document height identical while the toolbar
+     is fixed. Without it, pinning shrank the page by the toolbar's
+     height, the browser clamped the scroll position, the pin
+     condition flipped off, height came back — an oscillation that
+     made the page jitter and refuse to scroll while editing. */
+  const spacer = document.createElement("div");
+  spacer.setAttribute("aria-hidden", "true");
+  bar.parentNode.insertBefore(spacer, bar);
   let naturalTop = 0;
+  let pinned = false;
   function place(){
     const kb = window.innerHeight - vv.height;
-    const editing = document.activeElement === editor;
-    if (!bar.classList.contains("kb"))
+    const editing = document.activeElement === editor &&
+                    !document.body.classList.contains("focus-mode");
+    if (!pinned)
       naturalTop = bar.getBoundingClientRect().top + window.scrollY;
-    const pastBar = window.scrollY + vv.offsetTop >= naturalTop;
+    const scrollTop = window.scrollY + vv.offsetTop;
+    /* hysteresis: pin just past the toolbar, unpin only well above it,
+       so hovering at the boundary cannot flip-flop */
+    const pastBar = pinned ? scrollTop >= naturalTop - 28
+                           : scrollTop >= naturalTop + 2;
     if (editing && kb > 90 && pastBar){
-      bar.classList.add("kb");
+      if (!pinned){
+        spacer.style.height = bar.offsetHeight + "px";
+        bar.classList.add("kb");
+        pinned = true;
+      }
       bar.style.bottom = "auto";
-      bar.style.top = vv.offsetTop + "px";
+      bar.style.top = Math.round(vv.offsetTop) + "px";
       bar.style.transform = "";
-    }else{
+    }else if (pinned){
       bar.classList.remove("kb");
+      spacer.style.height = "0px";
       bar.style.bottom = "";
       bar.style.top = "";
       bar.style.transform = "";
+      pinned = false;
     }
   }
   vv.addEventListener("resize", place);
