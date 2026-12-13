@@ -351,7 +351,7 @@
   }
   html{scrollbar-color:#C6CFC7 transparent}
   body{background:linear-gradient(180deg,#E7ECE7 0,#EDF0EC 220px)}
-  button{-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  button{color:inherit;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
   button:active{transition-duration:.05s}
 
   /* ---- top band: compact, iOS large-title + shortcut tiles ---- */
@@ -3080,50 +3080,21 @@ document.addEventListener("touchmove", e => {
   if (viewerOpen || e.touches.length > 1) e.preventDefault();
 }, {passive: false});
 
-/* Keyboard open on mobile: dock the toolbar just above the keyboard
-   so formatting/insert stay reachable while typing. */
+/* Keyboard open on mobile: the toolbar is position:sticky, but iOS
+   sticks it to the layout viewport top, which sits above the visual
+   viewport once the keyboard pans the page — so it vanished. Track
+   the visual viewport offset and use it as the sticky top instead.
+   The toolbar never leaves the flow: no placeholder gap, no content
+   shift, no document-height change to fight the user's scroll. */
 (function(){
   const bar = document.querySelector(".toolbar");
   const vv = window.visualViewport;
   if (!bar || !vv) return;
-  /* Placeholder keeps the document height identical while the toolbar
-     is fixed. Without it, pinning shrank the page by the toolbar's
-     height, the browser clamped the scroll position, the pin
-     condition flipped off, height came back — an oscillation that
-     made the page jitter and refuse to scroll while editing. */
-  const spacer = document.createElement("div");
-  spacer.setAttribute("aria-hidden", "true");
-  bar.parentNode.insertBefore(spacer, bar);
-  let naturalTop = 0;
-  let pinned = false;
   function place(){
     const kb = window.innerHeight - vv.height;
     const editing = document.activeElement === editor &&
                     !document.body.classList.contains("focus-mode");
-    if (!pinned)
-      naturalTop = bar.getBoundingClientRect().top + window.scrollY;
-    const scrollTop = window.scrollY + vv.offsetTop;
-    /* hysteresis: pin just past the toolbar, unpin only well above it,
-       so hovering at the boundary cannot flip-flop */
-    const pastBar = pinned ? scrollTop >= naturalTop - 28
-                           : scrollTop >= naturalTop + 2;
-    if (editing && kb > 90 && pastBar){
-      if (!pinned){
-        spacer.style.height = bar.offsetHeight + "px";
-        bar.classList.add("kb");
-        pinned = true;
-      }
-      bar.style.bottom = "auto";
-      bar.style.top = Math.round(vv.offsetTop) + "px";
-      bar.style.transform = "";
-    }else if (pinned){
-      bar.classList.remove("kb");
-      spacer.style.height = "0px";
-      bar.style.bottom = "";
-      bar.style.top = "";
-      bar.style.transform = "";
-      pinned = false;
-    }
+    bar.style.top = (editing && kb > 90) ? Math.round(vv.offsetTop) + "px" : "";
   }
   vv.addEventListener("resize", place);
   vv.addEventListener("scroll", place);
