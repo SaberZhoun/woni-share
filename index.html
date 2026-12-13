@@ -3171,30 +3171,11 @@ document.addEventListener("touchmove", e => {
     const pin = pinned;
     marker.style.height = "0px";
     if (!focus){
-      /* Normal mode: keep the page and its context. The toolbar stays
-         sticky (compositor-stable, no jitter); we only adjust its
-         sticky top offset when the keyboard pans the viewport, so it
-         sticks at the visible top instead of above it. The offset is
-         measured closed-loop and held constant during page scroll. */
-      if (pin){
-        /* Calibrate only in the brief window after pinning / tapping
-           a new caret spot, while the keyboard pan settles. During
-           page scroll the offset is held constant — adjusting it
-           mid-scroll is exactly the visible jitter. */
-        if (Date.now() - pinAt < 900 && vv.offsetTop !== lastOffsetTop){
-          lastOffsetTop = vv.offsetTop;
-          stickyTop += -bar.getBoundingClientRect().top;
-          bar.style.top = stickyTop + "px";
-        }
-      }else if (stickyTop){
-        stickyTop = 0; lastOffsetTop = -1; bar.style.top = "";
-      }
+      /* Normal mode: plain sticky toolbar, no JS positioning.
+         Every adjustment scheme jittered or misplaced it on iOS;
+         sticky alone is stable and keeps the page context. */
       if (dy){ dy = 0; bar.style.transform = ""; }
-      bar.classList.toggle("pinned", pin);
-      return;
-    }
-    if (!pin){
-      if (dy){ dy = 0; bar.style.transform = ""; }
+      if (bar.style.top) bar.style.top = "";
       bar.classList.remove("pinned");
       return;
     }
