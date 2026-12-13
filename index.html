@@ -614,6 +614,17 @@
   }
   body.focus-mode .focus-label{max-width:130px;opacity:1}
   body.focus-mode .tool.focus-mode-btn svg{stroke:#fff}
+
+  /* Focus mode: panel tracks the dynamic viewport so the keyboard
+     shrinks the editor area instead of pushing the toolbar off the
+     top; toolbar itself never scrolls, only the editor does. */
+  body.focus-mode .panel[aria-label="共享内容"]{
+    height:100dvh;max-height:100dvh;
+  }
+  body.focus-mode .toolbar{
+    position:relative;top:auto;z-index:2;flex:none;
+  }
+  body.focus-mode .editor{flex:1 1 auto;min-height:0;overflow-y:auto}
 </style>
 </head>
 <body>
