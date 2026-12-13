@@ -3147,11 +3147,29 @@ document.addEventListener("touchmove", e => {
       bar.style.transform = dy ? "translateY(" + dy + "px)" : "";
     }
   }
-  vv.addEventListener("resize", place);
-  vv.addEventListener("scroll", place);
-  window.addEventListener("scroll", place, {passive:true});
-  editor.addEventListener("focus", () => setTimeout(place, 80));
-  new MutationObserver(place).observe(document.body,
+  /* Keyboard pan settles after the events fire, so while focus mode
+     is on, re-measure every frame; the loop stops on exit. */
+  let looping = false;
+  function loop(){
+    place();
+    if (document.body.classList.contains("focus-mode"))
+      requestAnimationFrame(loop);
+    else looping = false;
+  }
+  function kick(){
+    place();
+    if (!looping && document.body.classList.contains("focus-mode")){
+      looping = true;
+      requestAnimationFrame(loop);
+    }
+  }
+  vv.addEventListener("resize", kick);
+  vv.addEventListener("scroll", kick);
+  window.addEventListener("scroll", kick, {passive:true});
+  editor.addEventListener("focus", kick);
+  editor.addEventListener("scroll", kick, {passive:true});
+  document.addEventListener("selectionchange", kick);
+  new MutationObserver(kick).observe(document.body,
     {attributes:true, attributeFilter:["class"]});
 })();
 
